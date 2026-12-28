@@ -1,3 +1,5 @@
+import java.util.Base64
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
@@ -83,7 +85,7 @@ val generateAmoledTvIcons by tasks.registering {
     outputs.files(outIcon, outBanner)
     doLast {
         outIcon.parentFile.mkdirs()
-        val decoder = java.util.Base64.getDecoder()
+        val decoder = Base64.getDecoder()
         outIcon.writeBytes(decoder.decode(iconB64.readText().replace(Regex("\\s+"), "")))
         outBanner.writeBytes(decoder.decode(bannerB64.readText().replace(Regex("\\s+"), "")))
     }

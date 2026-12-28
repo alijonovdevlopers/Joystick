@@ -1,3 +1,5 @@
+import java.util.Base64
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
@@ -86,7 +88,7 @@ val generateAmoledLauncherIcons by tasks.registering {
     doLast {
         outFile.parentFile.mkdirs()
         val cleanB64 = srcB64.readText().replace(Regex("\\s+"), "")
-        outFile.writeBytes(java.util.Base64.getDecoder().decode(cleanB64))
+        outFile.writeBytes(Base64.getDecoder().decode(cleanB64))
     }
 }
 

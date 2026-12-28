@@ -12,8 +12,8 @@ android {
         applicationId = "uz.alijonov.joystick.tv"
         minSdk = 28
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 2
+        versionName = "1.1.0"
     }
 
     val keystorePath = System.getenv("KEYSTORE_PATH")
@@ -72,6 +72,25 @@ android {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
         }
     }
+}
+
+val generateAmoledTvIcons by tasks.registering {
+    val iconB64 = rootProject.file("gradle/icons/ic_launcher_art.webp.b64")
+    val bannerB64 = rootProject.file("gradle/icons/tv_banner_art.webp.b64")
+    val outIcon = file("src/main/res/drawable-nodpi/ic_launcher_art.webp")
+    val outBanner = file("src/main/res/drawable-nodpi/tv_banner_art.webp")
+    inputs.files(iconB64, bannerB64)
+    outputs.files(outIcon, outBanner)
+    doLast {
+        outIcon.parentFile.mkdirs()
+        val decoder = java.util.Base64.getDecoder()
+        outIcon.writeBytes(decoder.decode(iconB64.readText().replace(Regex("\\s+"), "")))
+        outBanner.writeBytes(decoder.decode(bannerB64.readText().replace(Regex("\\s+"), "")))
+    }
+}
+
+tasks.matching { it.name == "preBuild" }.configureEach {
+    dependsOn(generateAmoledTvIcons)
 }
 
 dependencies {

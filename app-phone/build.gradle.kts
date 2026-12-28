@@ -12,8 +12,8 @@ android {
         applicationId = "uz.alijonov.joystick"
         minSdk = 28
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 2
+        versionName = "1.1.0"
 
         vectorDrawables {
             useSupportLibrary = true
@@ -76,6 +76,22 @@ android {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
         }
     }
+}
+
+val generateAmoledLauncherIcons by tasks.registering {
+    val srcB64 = rootProject.file("gradle/icons/ic_launcher_art.webp.b64")
+    val outFile = file("src/main/res/drawable-nodpi/ic_launcher_art.webp")
+    inputs.file(srcB64)
+    outputs.file(outFile)
+    doLast {
+        outFile.parentFile.mkdirs()
+        val cleanB64 = srcB64.readText().replace(Regex("\\s+"), "")
+        outFile.writeBytes(java.util.Base64.getDecoder().decode(cleanB64))
+    }
+}
+
+tasks.matching { it.name == "preBuild" }.configureEach {
+    dependsOn(generateAmoledLauncherIcons)
 }
 
 dependencies {

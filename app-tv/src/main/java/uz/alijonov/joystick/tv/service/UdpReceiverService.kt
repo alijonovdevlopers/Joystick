@@ -131,6 +131,7 @@ class UdpReceiverService : Service() {
                         ) {
                             lastSequence = Int.MIN_VALUE
                             lastClientIp = null
+                            JoystickAccessibilityService.resetState()
                             TvInputBridgeState.updateReceiverStatus {
                                 it.copy(connectedClientIp = null)
                             }
@@ -242,6 +243,7 @@ class UdpReceiverService : Service() {
         } finally {
             socket = null
         }
+        JoystickAccessibilityService.resetState()
         TvInputBridgeState.updateReceiverStatus {
             TvReceiverStatus(isListening = false, isMdnsRegistered = false)
         }

@@ -1,0 +1,734 @@
+package uz.alijonov.joystick.ui
+
+import android.bluetooth.BluetoothDevice
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Bluetooth
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.Vibration
+import androidx.compose.material.icons.rounded.Wifi
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import uz.alijonov.joystick.bluetooth.BluetoothHidStatus
+import uz.alijonov.joystick.data.ControlId
+import uz.alijonov.joystick.data.ControlPlacement
+import uz.alijonov.joystick.network.DiscoveredTv
+import uz.alijonov.joystick.network.UdpConnectionState
+import uz.alijonov.joystick.shared.GamepadButton
+import uz.alijonov.joystick.shared.GamepadState
+import uz.alijonov.joystick.ui.components.AnalogStickControl
+import uz.alijonov.joystick.ui.components.EditableControlWrapper
+import uz.alijonov.joystick.ui.components.PlayStationDpad
+import uz.alijonov.joystick.ui.components.PlayStationFaceButtons
+import uz.alijonov.joystick.ui.components.ShoulderPillButton
+import uz.alijonov.joystick.ui.components.SystemPillButton
+import uz.alijonov.joystick.ui.theme.JoystickColors
+
+@Composable
+fun GamepadScreen(
+    gamepadState: GamepadState,
+    layout: Map<ControlId, ControlPlacement>,
+    btStatus: BluetoothHidStatus,
+    udpState: UdpConnectionState,
+    discoveredTvs: List<DiscoveredTv>,
+    isMdnsScanning: Boolean,
+    hapticEnabled: Boolean,
+    initialManualIp: String,
+    bondedDevicesProvider: () -> List<BluetoothDevice>,
+    onButtonChanged: (GamepadButton, Boolean) -> Unit,
+    onDpadChanged: (Int) -> Unit,
+    onLeftStickChanged: (Byte, Byte) -> Unit,
+    onRightStickChanged: (Byte, Byte) -> Unit,
+    onLayoutChanged: (Map<ControlId, ControlPlacement>) -> Unit,
+    onSaveLayout: () -> Unit,
+    onResetLayout: () -> Unit,
+    onToggleHaptic: () -> Unit,
+    onRequestBtPermissions: () -> Unit,
+    onMakeDiscoverable: () -> Unit,
+    onConnectBtDevice: (BluetoothDevice) -> Unit,
+    onDisconnectBt: () -> Unit,
+    onStartMdnsScan: () -> Unit,
+    onStopMdnsScan: () -> Unit,
+    onConnectUdp: (String, Int) -> Unit,
+    onDisconnectUdp: () -> Unit
+) {
+    var isEditMode by remember { mutableStateOf(false) }
+    var selectedControl by remember { mutableStateOf(ControlId.FACE_BUTTONS) }
+    var showConnectionDialog by remember { mutableStateOf(false) }
+
+    BoxWithConstraints(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(JoystickColors.AmoledBlack)
+    ) {
+        val density = LocalDensity.current
+        val widthPx = with(density) { maxWidth.toPx() }
+        val heightPx = with(density) { maxHeight.toPx() }
+
+        fun moveControl(id: ControlId, dxFraction: Float, dyFraction: Float) {
+            val current = layout[id] ?: return
+            val updated = current.copy(
+                xFraction = (current.xFraction + dxFraction).coerceIn(0.05f, 0.95f),
+                yFraction = (current.yFraction + dyFraction).coerceIn(0.08f, 0.92f)
+            )
+            onLayoutChanged(layout + (id to updated))
+        }
+
+        // Render all gamepad controls
+        ControlId.entries.forEach { id ->
+            val placement = layout[id] ?: return@forEach
+            val (baseW, baseH) = when (id) {
+                ControlId.DPAD, ControlId.FACE_BUTTONS -> 156.dp to 156.dp
+                ControlId.LEFT_STICK, ControlId.RIGHT_STICK -> 132.dp to 132.dp
+                ControlId.L1, ControlId.L2, ControlId.R1, ControlId.R2 -> 84.dp to 42.dp
+                ControlId.L3, ControlId.R3 -> 54.dp to 36.dp
+                ControlId.PS_HOME -> 46.dp to 46.dp
+                ControlId.SELECT, ControlId.START -> 66.dp to 30.dp
+            }
+
+            EditableControlWrapper(
+                controlId = id,
+                placement = placement,
+                containerWidthPx = widthPx,
+                containerHeightPx = heightPx,
+                baseWidth = baseW,
+                baseHeight = baseH,
+                isEditMode = isEditMode,
+                isSelected = selectedControl == id,
+                onSelect = { selectedControl = it },
+                onMove = ::moveControl
+            ) {
+                when (id) {
+                    ControlId.L2 -> ShoulderPillButton(
+                        label = "L2",
+                        isPressed = gamepadState.isPressed(GamepadButton.L2),
+                        isEditMode = isEditMode,
+                        onPressChanged = { onButtonChanged(GamepadButton.L2, it) }
+                    )
+
+                    ControlId.L1 -> ShoulderPillButton(
+                        label = "L1",
+                        isPressed = gamepadState.isPressed(GamepadButton.L1),
+                        isEditMode = isEditMode,
+                        onPressChanged = { onButtonChanged(GamepadButton.L1, it) }
+                    )
+
+                    ControlId.R1 -> ShoulderPillButton(
+                        label = "R1",
+                        isPressed = gamepadState.isPressed(GamepadButton.R1),
+                        isEditMode = isEditMode,
+                        onPressChanged = { onButtonChanged(GamepadButton.R1, it) }
+                    )
+
+                    ControlId.R2 -> ShoulderPillButton(
+                        label = "R2",
+                        isPressed = gamepadState.isPressed(GamepadButton.R2),
+                        isEditMode = isEditMode,
+                        onPressChanged = { onButtonChanged(GamepadButton.R2, it) }
+                    )
+
+                    ControlId.L3 -> ShoulderPillButton(
+                        label = "L3",
+                        isPressed = gamepadState.isPressed(GamepadButton.L3),
+                        isEditMode = isEditMode,
+                        onPressChanged = { onButtonChanged(GamepadButton.L3, it) }
+                    )
+
+                    ControlId.R3 -> ShoulderPillButton(
+                        label = "R3",
+                        isPressed = gamepadState.isPressed(GamepadButton.R3),
+                        isEditMode = isEditMode,
+                        onPressChanged = { onButtonChanged(GamepadButton.R3, it) }
+                    )
+
+                    ControlId.SELECT -> SystemPillButton(
+                        label = "SELECT",
+                        isPressed = gamepadState.isPressed(GamepadButton.SELECT),
+                        isEditMode = isEditMode,
+                        onPressChanged = { onButtonChanged(GamepadButton.SELECT, it) }
+                    )
+
+                    ControlId.PS_HOME -> SystemPillButton(
+                        label = "PS",
+                        isPsHome = true,
+                        isPressed = gamepadState.isPressed(GamepadButton.PS_HOME),
+                        isEditMode = isEditMode,
+                        onPressChanged = { onButtonChanged(GamepadButton.PS_HOME, it) }
+                    )
+
+                    ControlId.START -> SystemPillButton(
+                        label = "START",
+                        isPressed = gamepadState.isPressed(GamepadButton.START),
+                        isEditMode = isEditMode,
+                        onPressChanged = { onButtonChanged(GamepadButton.START, it) }
+                    )
+
+                    ControlId.DPAD -> PlayStationDpad(
+                        dpadMask = gamepadState.dpadMask,
+                        isEditMode = isEditMode,
+                        onDpadChanged = onDpadChanged
+                    )
+
+                    ControlId.FACE_BUTTONS -> PlayStationFaceButtons(
+                        pressedButtonsMask = gamepadState.buttonsMask,
+                        isEditMode = isEditMode,
+                        onButtonChanged = onButtonChanged
+                    )
+
+                    ControlId.LEFT_STICK -> AnalogStickControl(
+                        label = "L",
+                        isEditMode = isEditMode,
+                        onAxisChanged = onLeftStickChanged
+                    )
+
+                    ControlId.RIGHT_STICK -> AnalogStickControl(
+                        label = "R",
+                        isEditMode = isEditMode,
+                        onAxisChanged = onRightStickChanged
+                    )
+                }
+            }
+        }
+
+        // Top center compact status & action bar
+        TopStatusBar(
+            btStatus = btStatus,
+            udpState = udpState,
+            hapticEnabled = hapticEnabled,
+            isEditMode = isEditMode,
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .padding(top = 10.dp),
+            onOpenConnection = { showConnectionDialog = true },
+            onToggleHaptic = onToggleHaptic,
+            onToggleEditMode = {
+                if (isEditMode) onSaveLayout()
+                isEditMode = !isEditMode
+            }
+        )
+
+        // Layout Editor bottom bar
+        if (isEditMode) {
+            val activePlacement = layout[selectedControl]
+            if (activePlacement != null) {
+                LayoutEditorToolbar(
+                    selectedControl = selectedControl,
+                    placement = activePlacement,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = 10.dp),
+                    onScaleChange = { newScale ->
+                        onLayoutChanged(layout + (selectedControl to activePlacement.copy(scale = newScale)))
+                    },
+                    onAlphaChange = { newAlpha ->
+                        onLayoutChanged(layout + (selectedControl to activePlacement.copy(alpha = newAlpha)))
+                    },
+                    onReset = onResetLayout,
+                    onDone = {
+                        onSaveLayout()
+                        isEditMode = false
+                    }
+                )
+            }
+        }
+    }
+
+    if (showConnectionDialog) {
+        ConnectionDialog(
+            btStatus = btStatus,
+            udpState = udpState,
+            discoveredTvs = discoveredTvs,
+            isMdnsScanning = isMdnsScanning,
+            initialManualIp = initialManualIp,
+            bondedDevices = bondedDevicesProvider(),
+            onDismiss = {
+                onStopMdnsScan()
+                showConnectionDialog = false
+            },
+            onRequestBtPermissions = onRequestBtPermissions,
+            onMakeDiscoverable = onMakeDiscoverable,
+            onConnectBtDevice = onConnectBtDevice,
+            onDisconnectBt = onDisconnectBt,
+            onStartMdnsScan = onStartMdnsScan,
+            onConnectUdp = onConnectUdp,
+            onDisconnectUdp = onDisconnectUdp
+        )
+    }
+}
+
+@Composable
+private fun TopStatusBar(
+    btStatus: BluetoothHidStatus,
+    udpState: UdpConnectionState,
+    hapticEnabled: Boolean,
+    isEditMode: Boolean,
+    modifier: Modifier = Modifier,
+    onOpenConnection: () -> Unit,
+    onToggleHaptic: () -> Unit,
+    onToggleEditMode: () -> Unit
+) {
+    val btText = when (btStatus) {
+        is BluetoothHidStatus.Connected -> "BT: ${btStatus.deviceName}"
+        is BluetoothHidStatus.Connecting -> "BT: Ulanmoqda..."
+        is BluetoothHidStatus.WaitingForHost -> "BT: Kutilmoqda"
+        is BluetoothHidStatus.BluetoothDisabled -> "BT: O'chiq"
+        is BluetoothHidStatus.MissingPermission -> "BT: Ruxsat yo'q"
+        is BluetoothHidStatus.Registering -> "BT: Tayyor..."
+        is BluetoothHidStatus.Error -> "BT: Xato"
+        is BluetoothHidStatus.Idle -> "BT: Tayyor emas"
+    }
+    val btActive = btStatus is BluetoothHidStatus.Connected
+
+    val wifiText = when (udpState) {
+        is UdpConnectionState.Connected -> "Wi-Fi: ${udpState.rttMs}ms"
+        is UdpConnectionState.Connecting -> "Wi-Fi: ..."
+        is UdpConnectionState.Error -> "Wi-Fi: Xato"
+        is UdpConnectionState.Idle -> null
+    }
+
+    Row(
+        modifier = modifier
+            .clip(RoundedCornerShape(50))
+            .background(JoystickColors.SurfaceDark.copy(alpha = 0.88f))
+            .border(1.dp, JoystickColors.StrokeMuted, RoundedCornerShape(50))
+            .padding(horizontal = 12.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .clip(RoundedCornerShape(50))
+                .clickable(onClick = onOpenConnection)
+                .padding(horizontal = 6.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(8.dp)
+                    .clip(CircleShape)
+                    .background(
+                        if (btActive || udpState is UdpConnectionState.Connected) {
+                            JoystickColors.OpticalCyan
+                        } else {
+                            JoystickColors.TextSecondary
+                        }
+                    )
+            )
+            Text(
+                text = if (wifiText != null) "$btText  •  $wifiText" else btText,
+                color = JoystickColors.PureWhite,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Medium
+            )
+            Icon(
+                imageVector = Icons.Rounded.Settings,
+                contentDescription = "Ulanish",
+                tint = JoystickColors.OpticalCyan,
+                modifier = Modifier.size(16.dp)
+            )
+        }
+
+        IconButton(
+            onClick = onToggleHaptic,
+            modifier = Modifier.size(28.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Vibration,
+                contentDescription = "Vibratsiya",
+                tint = if (hapticEnabled) JoystickColors.OpticalCyan else JoystickColors.TextSecondary,
+                modifier = Modifier.size(17.dp)
+            )
+        }
+
+        IconButton(
+            onClick = onToggleEditMode,
+            modifier = Modifier.size(28.dp)
+        ) {
+            Icon(
+                imageVector = if (isEditMode) Icons.Rounded.Check else Icons.Rounded.Tune,
+                contentDescription = "Tuzilma",
+                tint = if (isEditMode) JoystickColors.OpticalCyan else JoystickColors.PureWhite,
+                modifier = Modifier.size(17.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun LayoutEditorToolbar(
+    selectedControl: ControlId,
+    placement: ControlPlacement,
+    modifier: Modifier = Modifier,
+    onScaleChange: (Float) -> Unit,
+    onAlphaChange: (Float) -> Unit,
+    onReset: () -> Unit,
+    onDone: () -> Unit
+) {
+    Row(
+        modifier = modifier
+            .clip(RoundedCornerShape(18.dp))
+            .background(JoystickColors.SurfaceDark.copy(alpha = 0.94f))
+            .border(1.dp, JoystickColors.OpticalCyan.copy(alpha = 0.6f), RoundedCornerShape(18.dp))
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        Text(
+            text = selectedControl.titleUz,
+            color = JoystickColors.OpticalCyan,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Bold
+        )
+
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("O'lcham", color = JoystickColors.TextSecondary, fontSize = 11.sp)
+            Slider(
+                value = placement.scale,
+                onValueChange = onScaleChange,
+                valueRange = 0.6f..1.6f,
+                modifier = Modifier.width(105.dp),
+                colors = SliderDefaults.colors(
+                    thumbColor = JoystickColors.OpticalCyan,
+                    activeTrackColor = JoystickColors.OpticalCyan
+                )
+            )
+        }
+
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Shaffoflik", color = JoystickColors.TextSecondary, fontSize = 11.sp)
+            Slider(
+                value = placement.alpha,
+                onValueChange = onAlphaChange,
+                valueRange = 0.25f..1.0f,
+                modifier = Modifier.width(105.dp),
+                colors = SliderDefaults.colors(
+                    thumbColor = JoystickColors.OpticalCyan,
+                    activeTrackColor = JoystickColors.OpticalCyan
+                )
+            )
+        }
+
+        OutlinedButton(
+            onClick = onReset,
+            border = androidx.compose.foundation.BorderStroke(1.dp, JoystickColors.StrokeMuted)
+        ) {
+            Text("Boshlang'ich holatga qaytarish", color = JoystickColors.PureWhite, fontSize = 11.sp)
+        }
+
+        Button(
+            onClick = onDone,
+            colors = ButtonDefaults.buttonColors(
+                containerColor = JoystickColors.OpticalCyan,
+                contentColor = JoystickColors.AmoledBlack
+            )
+        ) {
+            Text("Saqlash", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+        }
+    }
+}
+
+@Composable
+private fun ConnectionDialog(
+    btStatus: BluetoothHidStatus,
+    udpState: UdpConnectionState,
+    discoveredTvs: List<DiscoveredTv>,
+    isMdnsScanning: Boolean,
+    initialManualIp: String,
+    bondedDevices: List<BluetoothDevice>,
+    onDismiss: () -> Unit,
+    onRequestBtPermissions: () -> Unit,
+    onMakeDiscoverable: () -> Unit,
+    onConnectBtDevice: (BluetoothDevice) -> Unit,
+    onDisconnectBt: () -> Unit,
+    onStartMdnsScan: () -> Unit,
+    onConnectUdp: (String, Int) -> Unit,
+    onDisconnectUdp: () -> Unit
+) {
+    var manualIp by remember { mutableStateOf(initialManualIp) }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth(0.78f)
+                .fillMaxHeight(0.86f),
+            shape = RoundedCornerShape(20.dp),
+            color = JoystickColors.SurfaceDark,
+            border = androidx.compose.foundation.BorderStroke(1.dp, JoystickColors.StrokeMuted)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(18.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Ulanish sozlamalari",
+                        color = JoystickColors.PureWhite,
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    IconButton(onClick = onDismiss) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = "Yopish",
+                            tint = JoystickColors.PureWhite
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(16.dp)
+                ) {
+                    // Left column: Bluetooth HID
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(JoystickColors.AmoledBlack)
+                            .border(1.dp, JoystickColors.StrokeMuted, RoundedCornerShape(14.dp))
+                            .padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.Rounded.Bluetooth,
+                                contentDescription = null,
+                                tint = JoystickColors.OpticalCyan
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "Bluetooth HID (Asosiy)",
+                                color = JoystickColors.PureWhite,
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 14.sp
+                            )
+                        }
+
+                        Text(
+                            text = "Android TV'ga ilovasiz ham to'g'ridan-to'g'ri Gamepad sifatida ulanadi.",
+                            color = JoystickColors.TextSecondary,
+                            fontSize = 11.sp
+                        )
+
+                        if (btStatus is BluetoothHidStatus.MissingPermission) {
+                            Button(
+                                onClick = onRequestBtPermissions,
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = JoystickColors.OpticalCyan,
+                                    contentColor = JoystickColors.AmoledBlack
+                                )
+                            ) {
+                                Text("Bluetooth ruxsatini berish", fontSize = 12.sp)
+                            }
+                        } else {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedButton(onClick = onMakeDiscoverable) {
+                                    Text("Ko'rinadigan qilish", color = JoystickColors.OpticalCyan, fontSize = 11.sp)
+                                }
+                                if (btStatus is BluetoothHidStatus.Connected) {
+                                    OutlinedButton(onClick = onDisconnectBt) {
+                                        Text("Uzish", color = JoystickColors.ErrorRed, fontSize = 11.sp)
+                                    }
+                                }
+                            }
+                        }
+
+                        Text(
+                            text = "Saqlangan qurilmalar:",
+                            color = JoystickColors.TextSecondary,
+                            fontSize = 11.sp
+                        )
+
+                        if (bondedDevices.isEmpty()) {
+                            Text(
+                                text = "Ulangan qurilmalar topilmadi",
+                                color = JoystickColors.TextSecondary,
+                                fontSize = 11.sp
+                            )
+                        } else {
+                            bondedDevices.forEach { device ->
+                                val name = try {
+                                    device.name ?: device.address
+                                } catch (_: SecurityException) {
+                                    device.address
+                                }
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(JoystickColors.SurfaceElevated)
+                                        .clickable { onConnectBtDevice(device) }
+                                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(name, color = JoystickColors.PureWhite, fontSize = 12.sp)
+                                    Text("Ulash", color = JoystickColors.OpticalCyan, fontSize = 11.sp)
+                                }
+                            }
+                        }
+                    }
+
+                    // Right column: Wi-Fi UDP + mDNS
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(JoystickColors.AmoledBlack)
+                            .border(1.dp, JoystickColors.StrokeMuted, RoundedCornerShape(14.dp))
+                            .padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Wifi,
+                                    contentDescription = null,
+                                    tint = JoystickColors.OpticalCyan
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = "Wi-Fi UDP (Zaxira)",
+                                    color = JoystickColors.PureWhite,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 14.sp
+                                )
+                            }
+                            IconButton(onClick = onStartMdnsScan, modifier = Modifier.size(30.dp)) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Refresh,
+                                    contentDescription = "Qidirish",
+                                    tint = JoystickColors.OpticalCyan
+                                )
+                            }
+                        }
+
+                        Text(
+                            text = if (isMdnsScanning) "Tarmoqdan Joystick TV qidirilmoqda..." else "Joystick TV avtomatik qidiruvi:",
+                            color = JoystickColors.TextSecondary,
+                            fontSize = 11.sp
+                        )
+
+                        discoveredTvs.forEach { tv ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(JoystickColors.SurfaceElevated)
+                                    .clickable {
+                                        manualIp = tv.hostAddress
+                                        onConnectUdp(tv.hostAddress, tv.port)
+                                    }
+                                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column {
+                                    Text(tv.serviceName, color = JoystickColors.PureWhite, fontSize = 12.sp)
+                                    Text("${tv.hostAddress}:${tv.port}", color = JoystickColors.TextSecondary, fontSize = 10.sp)
+                                }
+                                Text("Ulash", color = JoystickColors.OpticalCyan, fontSize = 11.sp)
+                            }
+                        }
+
+                        OutlinedTextField(
+                            value = manualIp,
+                            onValueChange = { manualIp = it },
+                            label = { Text("TV IP manzili (masalan: 192.168.1.100)", fontSize = 11.sp) },
+                            singleLine = true,
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = JoystickColors.OpticalCyan,
+                                unfocusedBorderColor = JoystickColors.StrokeMuted,
+                                focusedTextColor = JoystickColors.PureWhite,
+                                unfocusedTextColor = JoystickColors.PureWhite
+                            ),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(
+                                onClick = {
+                                    onConnectUdp(manualIp, uz.alijonov.joystick.shared.JoystickProtocolConstants.UDP_PORT)
+                                },
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = JoystickColors.OpticalCyan,
+                                    contentColor = JoystickColors.AmoledBlack
+                                )
+                            ) {
+                                Text("Wi-Fi orqali ulash", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            }
+                            if (udpState !is UdpConnectionState.Idle) {
+                                OutlinedButton(onClick = onDisconnectUdp) {
+                                    Text("Uzish", color = JoystickColors.ErrorRed, fontSize = 11.sp)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

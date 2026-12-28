@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Joystick TV</string>
+    <string name="accessibility_service_label">Joystick TV Tugmalar Ko\'prigi</string>
+    <string name="accessibility_service_description">Wi-Fi orqali kelgan Joystick tugmalarini Android TV tizimiga uzatadi.</string>
+</resources>

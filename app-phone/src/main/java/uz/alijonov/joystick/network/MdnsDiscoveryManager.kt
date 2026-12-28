@@ -10,7 +10,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import uz.alijonov.joystick.shared.JoystickProtocolConstants
 import java.net.Inet4Address
-import java.util.concurrent.Executor
+import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 
 data class DiscoveredTv(
@@ -23,7 +23,7 @@ class MdnsDiscoveryManager(context: Context) {
     private val appContext = context.applicationContext
     private val nsdManager = appContext.getSystemService(Context.NSD_SERVICE) as? NsdManager
     private val wifiManager = appContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
-    private val resolveExecutor: Executor = Executors.newSingleThreadExecutor()
+    private val resolveExecutor: ExecutorService = Executors.newSingleThreadExecutor()
 
     private val _discoveredTvs = MutableStateFlow<List<DiscoveredTv>>(emptyList())
     val discoveredTvs: StateFlow<List<DiscoveredTv>> = _discoveredTvs.asStateFlow()
@@ -36,7 +36,7 @@ class MdnsDiscoveryManager(context: Context) {
 
     fun startDiscovery() {
         val manager = nsdManager ?: return
-        if (discoveryListener != null) return
+        if (discoveryListener != null || resolveExecutor.isShutdown) return
 
         acquireMulticastLock()
         _discoveredTvs.value = emptyList()
@@ -89,6 +89,7 @@ class MdnsDiscoveryManager(context: Context) {
     @Suppress("DEPRECATION")
     private fun resolveService(service: NsdServiceInfo) {
         val manager = nsdManager ?: return
+        if (resolveExecutor.isShutdown) return
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             manager.registerServiceInfoCallback(
                 service,
@@ -140,6 +141,11 @@ class MdnsDiscoveryManager(context: Context) {
         }
         _isScanning.value = false
         releaseMulticastLock()
+    }
+
+    fun close() {
+        stopDiscovery()
+        resolveExecutor.shutdownNow()
     }
 
     private fun acquireMulticastLock() {

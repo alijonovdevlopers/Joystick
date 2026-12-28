@@ -158,11 +158,38 @@ class BluetoothHidService : Service() {
                 }
             }
         }
+
+        @SuppressLint("MissingPermission")
+        override fun onGetReport(device: BluetoothDevice, type: Byte, id: Byte, bufferSize: Int) {
+            val hid = hidDevice ?: return
+            if (!hasBluetoothConnectPermission()) return
+            try {
+                if (type == BluetoothHidDevice.REPORT_TYPE_INPUT) {
+                    hid.replyReport(device, type, id, reportBuffer)
+                } else {
+                    hid.reportError(device, BluetoothHidDevice.ERROR_RSP_UNSUPPORTED_REQ)
+                }
+            } catch (_: SecurityException) {
+            } catch (_: Exception) {
+            }
+        }
+
+        @SuppressLint("MissingPermission")
+        override fun onSetReport(device: BluetoothDevice, type: Byte, id: Byte, data: ByteArray?) {
+            val hid = hidDevice ?: return
+            if (!hasBluetoothConnectPermission()) return
+            try {
+                hid.reportError(device, BluetoothHidDevice.ERROR_RSP_SUCCESS)
+            } catch (_: SecurityException) {
+            } catch (_: Exception) {
+            }
+        }
     }
 
     override fun onCreate() {
         super.onCreate()
         createNotificationChannel()
+        GamepadState().toHidReport(reportBuffer)
         val btManager = getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
         bluetoothAdapter = btManager?.adapter
 
@@ -176,6 +203,11 @@ class BluetoothHidService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_STOP_SERVICE) {
+            disconnectCurrentHost()
+            stopSelf()
+            return START_NOT_STICKY
+        }
         startForegroundCompat("Joystick HID tayyorlanmoqda")
         initializeHidProfile()
         return START_STICKY
@@ -191,6 +223,7 @@ class BluetoothHidService : Service() {
         val device = hidDevice ?: return
         val host = connectedHost ?: return
         if (!hasBluetoothConnectPermission()) return
+        if (hidExecutor.isShutdown) return
 
         hidExecutor.execute {
             try {
@@ -396,12 +429,22 @@ class BluetoothHidService : Service() {
             intent,
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
+        val stopIntent = Intent(this, BluetoothHidService::class.java).apply {
+            action = ACTION_STOP_SERVICE
+        }
+        val stopPendingIntent = PendingIntent.getService(
+            this,
+            1,
+            stopIntent,
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle("Joystick")
             .setContentText(text)
             .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
             .setOngoing(true)
             .setContentIntent(pendingIntent)
+            .addAction(android.R.drawable.ic_menu_close_clear_cancel, "To'xtatish", stopPendingIntent)
             .build()
     }
 
@@ -439,5 +482,6 @@ class BluetoothHidService : Service() {
     companion object {
         private const val CHANNEL_ID = "joystick_hid_channel"
         private const val NOTIFICATION_ID = 1001
+        const val ACTION_STOP_SERVICE = "uz.alijonov.joystick.ACTION_STOP_HID_SERVICE"
     }
 }

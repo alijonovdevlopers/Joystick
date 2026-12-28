@@ -19,19 +19,18 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
@@ -64,6 +63,9 @@ fun EditableControlWrapper(
     onMove: (ControlId, Float, Float) -> Unit,
     content: @Composable BoxScope.() -> Unit
 ) {
+    val currentOnSelect by rememberUpdatedState(onSelect)
+    val currentOnMove by rememberUpdatedState(onMove)
+
     val density = LocalDensity.current
     val scaledWidth = baseWidth * placement.scale
     val scaledHeight = baseHeight * placement.scale
@@ -84,15 +86,15 @@ fun EditableControlWrapper(
                 if (isEditMode) {
                     Modifier
                         .pointerInput(controlId, containerWidthPx, containerHeightPx) {
-                            detectTapGestures { onSelect(controlId) }
+                            detectTapGestures { currentOnSelect(controlId) }
                         }
                         .pointerInput(controlId, containerWidthPx, containerHeightPx) {
                             detectDragGestures(
-                                onDragStart = { onSelect(controlId) }
+                                onDragStart = { currentOnSelect(controlId) }
                             ) { change, dragAmount ->
                                 change.consume()
                                 if (containerWidthPx > 0f && containerHeightPx > 0f) {
-                                    onMove(
+                                    currentOnMove(
                                         controlId,
                                         dragAmount.x / containerWidthPx,
                                         dragAmount.y / containerHeightPx
@@ -128,6 +130,7 @@ fun ShoulderPillButton(
     isEditMode: Boolean,
     onPressChanged: (Boolean) -> Unit
 ) {
+    val currentOnPressChanged by rememberUpdatedState(onPressChanged)
     val borderColor = if (isPressed) JoystickColors.OpticalCyan else JoystickColors.StrokeMuted
     val bgColor = if (isPressed) JoystickColors.OpticalCyanDim else JoystickColors.SurfaceDark.copy(alpha = 0.65f)
     val textColor = if (isPressed) JoystickColors.OpticalCyan else JoystickColors.PureWhite
@@ -142,12 +145,16 @@ fun ShoulderPillButton(
                 if (!isEditMode) {
                     Modifier.pointerInput(label) {
                         awaitEachGesture {
-                            awaitFirstDown(requireUnconsumed = false)
-                            onPressChanged(true)
-                            do {
-                                val event = awaitPointerEvent()
-                            } while (event.changes.any { it.pressed })
-                            onPressChanged(false)
+                            val down = awaitFirstDown(requireUnconsumed = false)
+                            val pointerId = down.id
+                            currentOnPressChanged(true)
+                            try {
+                                do {
+                                    val event = awaitPointerEvent()
+                                } while (event.changes.any { it.id == pointerId && it.pressed })
+                            } finally {
+                                currentOnPressChanged(false)
+                            }
                         }
                     }
                 } else {
@@ -174,6 +181,7 @@ fun SystemPillButton(
     isEditMode: Boolean,
     onPressChanged: (Boolean) -> Unit
 ) {
+    val currentOnPressChanged by rememberUpdatedState(onPressChanged)
     val shape = if (isPsHome) CircleShape else RoundedCornerShape(50)
     val borderColor = if (isPressed || isPsHome) JoystickColors.OpticalCyan else JoystickColors.StrokeMuted
     val bgColor = if (isPressed) JoystickColors.OpticalCyanDim else JoystickColors.SurfaceDark.copy(alpha = 0.7f)
@@ -188,12 +196,16 @@ fun SystemPillButton(
                 if (!isEditMode) {
                     Modifier.pointerInput(label) {
                         awaitEachGesture {
-                            awaitFirstDown(requireUnconsumed = false)
-                            onPressChanged(true)
-                            do {
-                                val event = awaitPointerEvent()
-                            } while (event.changes.any { it.pressed })
-                            onPressChanged(false)
+                            val down = awaitFirstDown(requireUnconsumed = false)
+                            val pointerId = down.id
+                            currentOnPressChanged(true)
+                            try {
+                                do {
+                                    val event = awaitPointerEvent()
+                                } while (event.changes.any { it.id == pointerId && it.pressed })
+                            } finally {
+                                currentOnPressChanged(false)
+                            }
                         }
                     }
                 } else {
@@ -270,6 +282,7 @@ private fun FaceActionButton(
     modifier: Modifier = Modifier,
     onPressChanged: (Boolean) -> Unit
 ) {
+    val currentOnPressChanged by rememberUpdatedState(onPressChanged)
     val ringColor = if (isPressed) JoystickColors.OpticalCyan else JoystickColors.StrokeMuted
     val symbolColor = if (isPressed) JoystickColors.OpticalCyan else JoystickColors.PureWhite
     val fillColor = if (isPressed) JoystickColors.OpticalCyanDim else JoystickColors.SurfaceDark.copy(alpha = 0.72f)
@@ -283,12 +296,16 @@ private fun FaceActionButton(
                 if (!isEditMode) {
                     Modifier.pointerInput(button) {
                         awaitEachGesture {
-                            awaitFirstDown(requireUnconsumed = false)
-                            onPressChanged(true)
-                            do {
-                                val event = awaitPointerEvent()
-                            } while (event.changes.any { it.pressed })
-                            onPressChanged(false)
+                            val down = awaitFirstDown(requireUnconsumed = false)
+                            val pointerId = down.id
+                            currentOnPressChanged(true)
+                            try {
+                                do {
+                                    val event = awaitPointerEvent()
+                                } while (event.changes.any { it.id == pointerId && it.pressed })
+                            } finally {
+                                currentOnPressChanged(false)
+                            }
                         }
                     }
                 } else {
@@ -365,6 +382,8 @@ fun PlayStationDpad(
     isEditMode: Boolean,
     onDpadChanged: (Int) -> Unit
 ) {
+    val currentOnDpadChanged by rememberUpdatedState(onDpadChanged)
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -373,15 +392,20 @@ fun PlayStationDpad(
                     Modifier.pointerInput(Unit) {
                         awaitEachGesture {
                             val down = awaitFirstDown(requireUnconsumed = false)
-                            onDpadChanged(computeDpadMask(down.position, size.width.toFloat(), size.height.toFloat()))
-                            while (true) {
-                                val event = awaitPointerEvent()
-                                val active = event.changes.firstOrNull { it.pressed }
-                                if (active == null || event.type == PointerEventType.Release) {
-                                    onDpadChanged(0)
-                                    break
+                            val pointerId = down.id
+                            currentOnDpadChanged(computeDpadMask(down.position, size.width.toFloat(), size.height.toFloat()))
+                            try {
+                                while (true) {
+                                    val event = awaitPointerEvent()
+                                    val active = event.changes.firstOrNull { it.id == pointerId }
+                                    if (active == null || !active.pressed) {
+                                        break
+                                    }
+                                    active.consume()
+                                    currentOnDpadChanged(computeDpadMask(active.position, size.width.toFloat(), size.height.toFloat()))
                                 }
-                                onDpadChanged(computeDpadMask(active.position, size.width.toFloat(), size.height.toFloat()))
+                            } finally {
+                                currentOnDpadChanged(0)
                             }
                         }
                     }
@@ -398,14 +422,12 @@ fun PlayStationDpad(
             val armW = w * 0.32f
             val armH = h * 0.32f
 
-            // Subtle outer ring
             drawCircle(
                 color = JoystickColors.StrokeMuted.copy(alpha = 0.25f),
                 radius = size.minDimension * 0.48f,
                 style = Stroke(width = 1.dp.toPx())
             )
 
-            // Draw 4 directional pads
             drawDpadArm(
                 center = Offset(cx, h * 0.19f),
                 w = armW,
@@ -431,7 +453,6 @@ fun PlayStationDpad(
                 active = (dpadMask and DpadDirection.RIGHT.bit) != 0
             )
 
-            // Center dot
             drawCircle(
                 color = JoystickColors.StrokeMuted,
                 radius = size.minDimension * 0.05f,
@@ -488,6 +509,7 @@ fun AnalogStickControl(
     isEditMode: Boolean,
     onAxisChanged: (Byte, Byte) -> Unit
 ) {
+    val currentOnAxisChanged by rememberUpdatedState(onAxisChanged)
     var knobOffset by remember { mutableStateOf(Offset.Zero) }
     var isActive by remember { mutableStateOf(false) }
 
@@ -499,6 +521,7 @@ fun AnalogStickControl(
                     Modifier.pointerInput(label) {
                         awaitEachGesture {
                             val down = awaitFirstDown(requireUnconsumed = false)
+                            val pointerId = down.id
                             isActive = true
                             val center = Offset(size.width / 2f, size.height / 2f)
                             val maxRadius = (size.width.coerceAtMost(size.height) * 0.34f).coerceAtLeast(1f)
@@ -518,21 +541,24 @@ fun AnalogStickControl(
                                 val deadzone = 0.08f
                                 val xByte = if (kotlin.math.abs(normX) < deadzone) 0 else (normX * 127f).roundToInt().coerceIn(-127, 127)
                                 val yByte = if (kotlin.math.abs(normY) < deadzone) 0 else (normY * 127f).roundToInt().coerceIn(-127, 127)
-                                onAxisChanged(xByte.toByte(), yByte.toByte())
+                                currentOnAxisChanged(xByte.toByte(), yByte.toByte())
                             }
 
-                            updateFrom(down.position)
-                            while (true) {
-                                val event = awaitPointerEvent()
-                                val pointer = event.changes.firstOrNull { it.pressed }
-                                if (pointer == null || event.type == PointerEventType.Release) {
-                                    isActive = false
-                                    knobOffset = Offset.Zero
-                                    onAxisChanged(0, 0)
-                                    break
+                            try {
+                                updateFrom(down.position)
+                                while (true) {
+                                    val event = awaitPointerEvent()
+                                    val pointer = event.changes.firstOrNull { it.id == pointerId }
+                                    if (pointer == null || !pointer.pressed) {
+                                        break
+                                    }
+                                    pointer.consume()
+                                    updateFrom(pointer.position)
                                 }
-                                pointer.consume()
-                                updateFrom(pointer.position)
+                            } finally {
+                                isActive = false
+                                knobOffset = Offset.Zero
+                                currentOnAxisChanged(0, 0)
                             }
                         }
                     }

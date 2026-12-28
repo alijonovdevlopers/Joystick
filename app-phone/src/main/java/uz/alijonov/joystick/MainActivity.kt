@@ -59,7 +59,6 @@ class MainActivity : ComponentActivity() {
             hidService = boundService
             isBound = true
             btStatusFlow.value = boundService.status.value
-            // Forward service status updates
             lifecycleScopeCollectStatus(boundService)
         }
 
@@ -274,7 +273,7 @@ class MainActivity : ComponentActivity() {
     override fun onDestroy() {
         statusCollectJob?.cancel()
         statusCollectJob = null
-        mdnsDiscovery.stopDiscovery()
+        mdnsDiscovery.close()
         udpClient.close()
         if (isBound) {
             try {
@@ -283,7 +282,9 @@ class MainActivity : ComponentActivity() {
             }
             isBound = false
         }
+        if (isFinishing) {
+            stopService(Intent(this, BluetoothHidService::class.java))
+        }
         super.onDestroy()
     }
-
 }

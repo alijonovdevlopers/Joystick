@@ -38,6 +38,8 @@ class UdpReceiverService : Service() {
     private var nsdManager: NsdManager? = null
     private var registrationListener: NsdManager.RegistrationListener? = null
     private var lastSequence = Int.MIN_VALUE
+    private var lastClientIp: String? = null
+    private var lastInputTimeMs = 0L
 
     override fun onCreate() {
         super.onCreate()
@@ -73,9 +75,18 @@ class UdpReceiverService : Service() {
                         datagramSocket.receive(packet)
                         val decoded = UdpPacketCodec.decode(buffer, packet.length) ?: continue
                         val clientIp = packet.address?.hostAddress
+                        val now = System.currentTimeMillis()
+
+                        if (clientIp != null && clientIp != lastClientIp) {
+                            lastClientIp = clientIp
+                            lastSequence = Int.MIN_VALUE
+                        }
 
                         when (decoded.type) {
                             JoystickProtocolConstants.PACKET_TYPE_PING -> {
+                                if (decoded.sequence <= lastSequence) {
+                                    lastSequence = Int.MIN_VALUE
+                                }
                                 UdpPacketCodec.encode(
                                     type = JoystickProtocolConstants.PACKET_TYPE_PONG,
                                     sequence = decoded.sequence,
@@ -91,21 +102,22 @@ class UdpReceiverService : Service() {
                                 TvInputBridgeState.updateReceiverStatus {
                                     it.copy(
                                         connectedClientIp = clientIp,
-                                        lastPacketTimeMs = System.currentTimeMillis()
+                                        lastPacketTimeMs = now
                                     )
                                 }
                             }
 
                             JoystickProtocolConstants.PACKET_TYPE_INPUT -> {
-                                // Drop out-of-order stale packets (allow wrap-around reset)
-                                if (decoded.sequence > lastSequence || lastSequence - decoded.sequence > 1000) {
+                                val isFreshSession = now - lastInputTimeMs > 2000L
+                                if (isFreshSession || decoded.sequence > lastSequence || lastSequence - decoded.sequence > 1000) {
                                     lastSequence = decoded.sequence
+                                    lastInputTimeMs = now
                                     TvInputBridgeState.updateGamepadState(decoded.state)
                                     JoystickAccessibilityService.dispatchGamepadState(decoded.state)
                                     TvInputBridgeState.updateReceiverStatus {
                                         it.copy(
                                             connectedClientIp = clientIp,
-                                            lastPacketTimeMs = System.currentTimeMillis(),
+                                            lastPacketTimeMs = now,
                                             packetsReceived = it.packetsReceived + 1
                                         )
                                     }
@@ -117,6 +129,8 @@ class UdpReceiverService : Service() {
                         if (status.connectedClientIp != null &&
                             System.currentTimeMillis() - status.lastPacketTimeMs > 5000L
                         ) {
+                            lastSequence = Int.MIN_VALUE
+                            lastClientIp = null
                             TvInputBridgeState.updateReceiverStatus {
                                 it.copy(connectedClientIp = null)
                             }

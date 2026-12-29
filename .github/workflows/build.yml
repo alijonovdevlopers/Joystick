@@ -31,30 +31,20 @@ jobs:
       - name: Run :shared unit tests
         run: ./gradlew :shared:test
 
-      - name: Build R8 Release Unsigned APKs
-        run: |
-          ./gradlew :app-phone:assembleRelease :app-tv:assembleRelease
-          mkdir -p dist-apks
-          cp app-phone/build/outputs/apk/release/app-phone-release-unsigned.apk dist-apks/Joystick-release-unsigned.apk
-          cp app-tv/build/outputs/apk/release/app-tv-release-unsigned.apk dist-apks/JoystickTV-release-unsigned.apk
-
-      - name: Build R8 Release Signed APKs (if Secrets configured)
+      - name: Build R8 Release Signed APKs
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
-          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEYSTORE_PASSWORD" ] && [ -n "$KEY_PASSWORD" ]; then
-            echo "$KEYSTORE_BASE64" | base64 --decode > /tmp/joystick-release.jks
-            export KEYSTORE_PATH=/tmp/joystick-release.jks
-            ./gradlew :app-phone:assembleRelease :app-tv:assembleRelease
-            cp app-phone/build/outputs/apk/release/app-phone-release.apk dist-apks/Joystick-release-signed.apk
-            cp app-tv/build/outputs/apk/release/app-tv-release.apk dist-apks/JoystickTV-release-signed.apk
-            rm -f /tmp/joystick-release.jks
-          else
-            echo "Signing secrets not set; skipping signed APKs."
-          fi
+          mkdir -p dist-apks
+          echo "$KEYSTORE_BASE64" | base64 --decode > /tmp/joystick-release.jks
+          export KEYSTORE_PATH=/tmp/joystick-release.jks
+          ./gradlew :app-phone:assembleRelease :app-tv:assembleRelease
+          cp app-phone/build/outputs/apk/release/app-phone-release.apk dist-apks/Joystick-release-signed.apk
+          cp app-tv/build/outputs/apk/release/app-tv-release.apk dist-apks/JoystickTV-release-signed.apk
+          rm -f /tmp/joystick-release.jks
 
       - name: Upload APK Artifacts
         uses: actions/upload-artifact@v4
@@ -66,7 +56,7 @@ jobs:
         if: github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.0.${{ github.run_number }}
-          name: Joystick v1.0.${{ github.run_number }}
+          tag_name: v1.2.${{ github.run_number }}
+          name: Joystick v1.2.${{ github.run_number }}
           files: dist-apks/*.apk
           generate_release_notes: true

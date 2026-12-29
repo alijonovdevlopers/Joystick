@@ -1,5 +1,6 @@
 package uz.alijonov.joystick.tv
 
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.os.Bundle
 import android.provider.Settings
@@ -100,10 +101,19 @@ class TvMainActivity : ComponentActivity() {
                     receiverStatus = receiverStatus,
                     gamepadState = gamepadState,
                     accessibilityEnabled = accessibilityEnabled,
-                    onOpenAccessibilitySettings = {
-                        startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-                    }
+                    onOpenAccessibilitySettings = ::openTvAccessibilitySettings
                 )
+            }
+        }
+    }
+
+    private fun openTvAccessibilitySettings() {
+        try {
+            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+        } catch (_: ActivityNotFoundException) {
+            try {
+                startActivity(Intent(Settings.ACTION_SETTINGS))
+            } catch (_: Exception) {
             }
         }
     }
@@ -306,7 +316,7 @@ private fun TvDashboardScreen(
             }
 
             Text(
-                text = "Maslahat: Telefondagi Joystick ilovasidan Bluetooth orqali to'g'ridan-to'g'ri yoki Wi-Fi orqali ushbu IP manzilga ulaning.",
+                text = "Maslahat: Telefondagi Joystick ilovasidan Bluetooth orqali o'yinlarda, Wi-Fi orqali esa TV menyusida foydalaning.",
                 color = TextMuted,
                 fontSize = 12.sp
             )

@@ -3,9 +3,11 @@ package uz.alijonov.joystick.tv.service
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
 import android.graphics.Path
+import android.graphics.Rect
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.view.View
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import uz.alijonov.joystick.shared.DpadDirection
@@ -59,7 +61,6 @@ class JoystickAccessibilityService : AccessibilityService() {
         val prev = previousState
         previousState = next
 
-        // Core PlayStation face & system buttons
         if (justPressed(prev, next, GamepadButton.PS_HOME)) {
             performGlobalAction(GLOBAL_ACTION_HOME)
         }
@@ -82,7 +83,6 @@ class JoystickAccessibilityService : AccessibilityService() {
             performGlobalAction(GLOBAL_ACTION_QUICK_SETTINGS)
         }
 
-        // Shoulder & trigger buttons: L1/R1 quick step, L2/R2 scroll up/down
         if (justPressed(prev, next, GamepadButton.L1)) {
             performDpadAction(DpadDirection.LEFT)
             performDpadAction(DpadDirection.LEFT)
@@ -98,7 +98,6 @@ class JoystickAccessibilityService : AccessibilityService() {
             performScroll(forward = true)
         }
 
-        // Combined D-pad + Left Analog Stick navigation with hold-to-repeat
         val targetNav = resolvePrimaryDirection(next)
         if (targetNav != activeNavDirection) {
             stopRepeatNavigation()
@@ -109,13 +108,12 @@ class JoystickAccessibilityService : AccessibilityService() {
             }
         }
 
-        // Right Analog Stick -> smooth directional swipe/scroll with cooldown
         val rightDir = stickToDirection(next.rightX.toInt(), next.rightY.toInt(), STICK_DEADZONE)
         if (rightDir != null) {
             val now = System.currentTimeMillis()
             if (now - lastRightStickSwipeMs >= RIGHT_STICK_SWIPE_COOLDOWN_MS) {
                 lastRightStickSwipeMs = now
-                performSwipeGesture(rightDir, distancePx = 280f, durationMs = 90L)
+                performDpadAction(rightDir)
             }
         }
     }
@@ -150,13 +148,25 @@ class JoystickAccessibilityService : AccessibilityService() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             if (performGlobalAction(GLOBAL_ACTION_DPAD_CENTER)) return
         }
-        val focused = findFocusedOrRoot()
-        focused?.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+        var node: AccessibilityNodeInfo? = findFocusedOrRoot()
+        while (node != null) {
+            if (node.isClickable && node.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+                return
+            }
+            node = node.parent
+        }
+        findFocusedOrRoot()?.performAction(AccessibilityNodeInfo.ACTION_CLICK)
     }
 
     private fun performLongClickFocused() {
-        val focused = findFocusedOrRoot()
-        focused?.performAction(AccessibilityNodeInfo.ACTION_LONG_CLICK)
+        var node: AccessibilityNodeInfo? = findFocusedOrRoot()
+        while (node != null) {
+            if (node.isLongClickable && node.performAction(AccessibilityNodeInfo.ACTION_LONG_CLICK)) {
+                return
+            }
+            node = node.parent
+        }
+        findFocusedOrRoot()?.performAction(AccessibilityNodeInfo.ACTION_LONG_CLICK)
     }
 
     private fun performScroll(forward: Boolean) {
@@ -201,7 +211,110 @@ class JoystickAccessibilityService : AccessibilityService() {
             }
             if (performGlobalAction(action)) return
         }
+
+        // Google TV / Android TV 9-12: move input focus directly across TV UI nodes
+        if (moveTvFocus(direction)) return
+
+        // Scroll fallback if focus reached the edge of a scrollable row/list
+        val scrollForward = direction == DpadDirection.DOWN || direction == DpadDirection.RIGHT
+        val scrollable = findScrollableNode(rootInActiveWindow)
+        if (scrollable != null) {
+            val scrollAction = if (scrollForward) {
+                AccessibilityNodeInfo.ACTION_SCROLL_FORWARD
+            } else {
+                AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
+            }
+            if (scrollable.performAction(scrollAction)) return
+        }
+
         performSwipeGesture(direction, distancePx = 180f, durationMs = 60L)
+    }
+
+    private fun moveTvFocus(direction: DpadDirection): Boolean {
+        val viewDir = when (direction) {
+            DpadDirection.UP -> View.FOCUS_UP
+            DpadDirection.DOWN -> View.FOCUS_DOWN
+            DpadDirection.LEFT -> View.FOCUS_LEFT
+            DpadDirection.RIGHT -> View.FOCUS_RIGHT
+        }
+
+        val currentFocused = findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
+            ?: findFocus(AccessibilityNodeInfo.FOCUS_ACCESSIBILITY)
+
+        if (currentFocused != null) {
+            val next = currentFocused.focusSearch(viewDir)
+            if (next != null && next != currentFocused && focusNode(next)) {
+                return true
+            }
+        }
+
+        val root = rootInActiveWindow ?: return false
+        val focusables = ArrayList<AccessibilityNodeInfo>(32)
+        collectFocusableNodes(root, focusables)
+        if (focusables.isEmpty()) return false
+
+        if (currentFocused == null) {
+            return focusNode(focusables.first())
+        }
+
+        val curRect = Rect()
+        currentFocused.getBoundsInScreen(curRect)
+        val curCx = curRect.exactCenterX()
+        val curCy = curRect.exactCenterY()
+
+        var bestNode: AccessibilityNodeInfo? = null
+        var bestScore = Float.MAX_VALUE
+        val candRect = Rect()
+
+        for (candidate in focusables) {
+            if (candidate == currentFocused) continue
+            candidate.getBoundsInScreen(candRect)
+            if (candRect.isEmpty) continue
+            val dx = candRect.exactCenterX() - curCx
+            val dy = candRect.exactCenterY() - curCy
+
+            val inDirection = when (direction) {
+                DpadDirection.UP -> dy < -8f
+                DpadDirection.DOWN -> dy > 8f
+                DpadDirection.LEFT -> dx < -8f
+                DpadDirection.RIGHT -> dx > 8f
+            }
+            if (!inDirection) continue
+
+            val primary = when (direction) {
+                DpadDirection.UP, DpadDirection.DOWN -> abs(dy)
+                DpadDirection.LEFT, DpadDirection.RIGHT -> abs(dx)
+            }
+            val secondary = when (direction) {
+                DpadDirection.UP, DpadDirection.DOWN -> abs(dx)
+                DpadDirection.LEFT, DpadDirection.RIGHT -> abs(dy)
+            }
+            val score = primary + secondary * 2.5f
+            if (score < bestScore) {
+                bestScore = score
+                bestNode = candidate
+            }
+        }
+
+        return bestNode != null && focusNode(bestNode)
+    }
+
+    private fun focusNode(node: AccessibilityNodeInfo): Boolean {
+        return node.performAction(AccessibilityNodeInfo.ACTION_FOCUS) ||
+            node.performAction(AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS)
+    }
+
+    private fun collectFocusableNodes(
+        node: AccessibilityNodeInfo?,
+        out: MutableList<AccessibilityNodeInfo>
+    ) {
+        if (node == null || !node.isVisibleToUser) return
+        if (node.isFocusable && node.isEnabled) {
+            out.add(node)
+        }
+        for (i in 0 until node.childCount) {
+            collectFocusableNodes(node.getChild(i), out)
+        }
     }
 
     private fun performSwipeGesture(direction: DpadDirection, distancePx: Float, durationMs: Long) {
@@ -229,7 +342,7 @@ class JoystickAccessibilityService : AccessibilityService() {
         private const val STICK_DEADZONE = 45
         private const val REPEAT_INITIAL_DELAY_MS = 260L
         private const val REPEAT_INTERVAL_MS = 140L
-        private const val RIGHT_STICK_SWIPE_COOLDOWN_MS = 240L
+        private const val RIGHT_STICK_SWIPE_COOLDOWN_MS = 220L
 
         @Volatile
         private var instance: JoystickAccessibilityService? = null

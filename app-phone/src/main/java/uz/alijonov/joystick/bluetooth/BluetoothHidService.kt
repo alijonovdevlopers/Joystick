@@ -39,6 +39,7 @@ import kotlinx.coroutines.launch
 import uz.alijonov.joystick.MainActivity
 import uz.alijonov.joystick.shared.GamepadState
 import uz.alijonov.joystick.shared.HidDescriptor
+import uz.alijonov.joystick.shared.HidKeyboardMapper
 import uz.alijonov.joystick.shared.JoystickProtocolConstants
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
@@ -186,7 +187,13 @@ class BluetoothHidService : Service() {
             if (!hasBluetoothConnectPermission()) return
             try {
                 if (type == BluetoothHidDevice.REPORT_TYPE_INPUT) {
-                    val snapshot = synchronized(reportLock) { reportBuffer.copyOf() }
+                    val snapshot = when (id.toInt()) {
+                        JoystickProtocolConstants.HID_KEYBOARD_REPORT_ID ->
+                            ByteArray(JoystickProtocolConstants.HID_KEYBOARD_BYTE_COUNT)
+                        JoystickProtocolConstants.HID_CONSUMER_REPORT_ID ->
+                            ByteArray(JoystickProtocolConstants.HID_CONSUMER_BYTE_COUNT)
+                        else -> synchronized(reportLock) { reportBuffer.copyOf() }
+                    }
                     hid.replyReport(device, type, id, snapshot)
                 } else {
                     hid.reportError(device, BluetoothHidDevice.ERROR_RSP_UNSUPPORTED_REQ)
@@ -248,6 +255,67 @@ class BluetoothHidService : Service() {
         if (hidDevice == null || connectedHost == null) return
         if (!hasBluetoothConnectPermission()) return
         scheduleFlush()
+    }
+
+    @SuppressLint("MissingPermission")
+    fun sendKeyboardKey(keyCode: Byte, modifier: Byte = 0) {
+        val device = hidDevice ?: return
+        val host = connectedHost ?: return
+        if (!hasBluetoothConnectPermission() || hidExecutor.isShutdown) return
+        hidExecutor.execute {
+            try {
+                val press = HidKeyboardMapper.buildKeyboardReport(modifier, keyCode)
+                val release = HidKeyboardMapper.buildKeyboardReport(0, 0)
+                device.sendReport(host, JoystickProtocolConstants.HID_KEYBOARD_REPORT_ID, press)
+                Thread.sleep(18L)
+                device.sendReport(host, JoystickProtocolConstants.HID_KEYBOARD_REPORT_ID, release)
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    fun sendKeyboardText(text: String, pressEnterAfter: Boolean = false) {
+        val device = hidDevice ?: return
+        val host = connectedHost ?: return
+        if (!hasBluetoothConnectPermission() || hidExecutor.isShutdown) return
+        val release = HidKeyboardMapper.buildKeyboardReport(0, 0)
+        hidExecutor.execute {
+            try {
+                for (ch in text) {
+                    val stroke = HidKeyboardMapper.mapChar(ch) ?: continue
+                    val press = HidKeyboardMapper.buildKeyboardReport(stroke.modifier, stroke.keyCode)
+                    device.sendReport(host, JoystickProtocolConstants.HID_KEYBOARD_REPORT_ID, press)
+                    Thread.sleep(16L)
+                    device.sendReport(host, JoystickProtocolConstants.HID_KEYBOARD_REPORT_ID, release)
+                    Thread.sleep(18L)
+                }
+                if (pressEnterAfter) {
+                    val enterPress = HidKeyboardMapper.buildKeyboardReport(0, HidKeyboardMapper.KEY_ENTER)
+                    device.sendReport(host, JoystickProtocolConstants.HID_KEYBOARD_REPORT_ID, enterPress)
+                    Thread.sleep(20L)
+                    device.sendReport(host, JoystickProtocolConstants.HID_KEYBOARD_REPORT_ID, release)
+                }
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    fun sendConsumerKey(usageId: Int) {
+        val device = hidDevice ?: return
+        val host = connectedHost ?: return
+        if (!hasBluetoothConnectPermission() || hidExecutor.isShutdown) return
+        hidExecutor.execute {
+            try {
+                val press = HidKeyboardMapper.buildConsumerReport(usageId)
+                val release = HidKeyboardMapper.buildConsumerReport(0)
+                device.sendReport(host, JoystickProtocolConstants.HID_CONSUMER_REPORT_ID, press)
+                Thread.sleep(25L)
+                device.sendReport(host, JoystickProtocolConstants.HID_CONSUMER_REPORT_ID, release)
+            } catch (_: Exception) {
+            }
+        }
     }
 
     private fun scheduleFlush() {
@@ -386,8 +454,8 @@ class BluetoothHidService : Service() {
         }
 
         val sdpSettings = BluetoothHidDeviceAppSdpSettings(
-            "Joystick Gamepad",
-            "PlayStation HID Controller",
+            "Joystick Hub",
+            "PlayStation Gamepad, Remote & Keyboard",
             "Alijonov",
             BluetoothHidDevice.SUBCLASS2_GAMEPAD,
             HidDescriptor.GAMEPAD_REPORT_DESCRIPTOR
@@ -492,7 +560,7 @@ class BluetoothHidService : Service() {
                 "Joystick Bluetooth HID",
                 NotificationManager.IMPORTANCE_LOW
             ).apply {
-                description = "Bluetooth gamepad ulanishini faol ushlab turish"
+                description = "Bluetooth gamepad, pult va klaviatura ulanishini faol ushlab turish"
             }
             val manager = getSystemService(NotificationManager::class.java)
             manager?.createNotificationChannel(channel)

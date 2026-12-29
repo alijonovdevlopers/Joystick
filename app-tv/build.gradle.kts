@@ -14,8 +14,8 @@ android {
         applicationId = "uz.alijonov.joystick.tv"
         minSdk = 28
         targetSdk = 35
-        versionCode = 3
-        versionName = "1.2.0"
+        versionCode = 4
+        versionName = "2.0.0"
     }
 
     val keystorePath = System.getenv("KEYSTORE_PATH")

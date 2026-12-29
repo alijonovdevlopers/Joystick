@@ -35,7 +35,8 @@ data class ControlPlacement(
     val xFraction: Float,
     val yFraction: Float,
     val scale: Float,
-    val alpha: Float
+    val alpha: Float,
+    val isVisible: Boolean = true
 )
 
 class LayoutPreferences(context: Context) {
@@ -48,7 +49,8 @@ class LayoutPreferences(context: Context) {
                 xFraction = prefs.getFloat("${id.key}_x", id.defaultX).coerceIn(0.05f, 0.95f),
                 yFraction = prefs.getFloat("${id.key}_y", id.defaultY).coerceIn(0.08f, 0.92f),
                 scale = prefs.getFloat("${id.key}_scale", id.defaultScale).coerceIn(0.6f, 1.6f),
-                alpha = prefs.getFloat("${id.key}_alpha", id.defaultAlpha).coerceIn(0.25f, 1.0f)
+                alpha = prefs.getFloat("${id.key}_alpha", id.defaultAlpha).coerceIn(0.25f, 1.0f),
+                isVisible = prefs.getBoolean("${id.key}_visible", true)
             )
         }
     }
@@ -60,6 +62,7 @@ class LayoutPreferences(context: Context) {
             editor.putFloat("${id.key}_y", placement.yFraction.coerceIn(0.08f, 0.92f))
             editor.putFloat("${id.key}_scale", placement.scale.coerceIn(0.6f, 1.6f))
             editor.putFloat("${id.key}_alpha", placement.alpha.coerceIn(0.25f, 1.0f))
+            editor.putBoolean("${id.key}_visible", placement.isVisible)
         }
         editor.apply()
     }
@@ -97,7 +100,8 @@ class LayoutPreferences(context: Context) {
                     xFraction = id.defaultX,
                     yFraction = id.defaultY,
                     scale = id.defaultScale,
-                    alpha = id.defaultAlpha
+                    alpha = id.defaultAlpha,
+                    isVisible = true
                 )
             }
         }

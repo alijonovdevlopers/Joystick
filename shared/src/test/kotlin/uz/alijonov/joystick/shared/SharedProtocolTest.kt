@@ -32,7 +32,6 @@ class SharedProtocolTest {
         )
         val report = state.toHidReport()
         assertEquals(JoystickProtocolConstants.HID_REPORT_BYTE_COUNT, report.size)
-        // Hat UP+RIGHT = 1
         assertEquals(1.toByte(), report[2])
         assertEquals((-100).toByte(), report[3])
         assertEquals(127.toByte(), report[4])
@@ -40,11 +39,28 @@ class SharedProtocolTest {
         assertEquals((-45).toByte(), report[6])
         assertEquals(200.toByte(), report[7])
         assertEquals(50.toByte(), report[8])
-        // L2 > 128 should also set L2 digital button bit
         val buttons = (report[0].toInt() and 0xFF) or ((report[1].toInt() and 0xFF) shl 8)
         assertTrue((buttons and GamepadButton.CROSS.bitMask) != 0)
         assertTrue((buttons and GamepadButton.START.bitMask) != 0)
         assertTrue((buttons and GamepadButton.L2.bitMask) != 0)
+    }
+
+    @Test
+    fun `keyboard and consumer hid reports encode accurately`() {
+        val stroke = HidKeyboardMapper.mapChar('A')
+        assertNotNull(stroke)
+        assertEquals(HidKeyboardMapper.MOD_LEFT_SHIFT, stroke!!.modifier)
+        assertEquals(0x04.toByte(), stroke.keyCode)
+
+        val kbReport = HidKeyboardMapper.buildKeyboardReport(stroke.modifier, stroke.keyCode)
+        assertEquals(JoystickProtocolConstants.HID_KEYBOARD_BYTE_COUNT, kbReport.size)
+        assertEquals(0x02.toByte(), kbReport[0])
+        assertEquals(0x04.toByte(), kbReport[2])
+
+        val homeReport = HidKeyboardMapper.buildConsumerReport(HidKeyboardMapper.CONSUMER_HOME)
+        assertEquals(JoystickProtocolConstants.HID_CONSUMER_BYTE_COUNT, homeReport.size)
+        assertEquals(0x23.toByte(), homeReport[0])
+        assertEquals(0x02.toByte(), homeReport[1])
     }
 
     @Test
@@ -72,7 +88,6 @@ class SharedProtocolTest {
         assertEquals(123456, decoded.sequence)
         assertEquals(original, decoded.state)
 
-        // Corrupt a byte -> checksum must reject
         packet[11] = (packet[11].toInt() xor 0xFF).toByte()
         assertNull(UdpPacketCodec.decode(packet))
     }

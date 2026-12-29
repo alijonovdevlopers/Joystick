@@ -6,6 +6,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -24,6 +25,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.Bluetooth
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
@@ -31,6 +34,7 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Vibration
+import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -84,11 +88,7 @@ fun GamepadScreen(
     surfaceStyle: JoystickSurfaceStyle,
     btStatus: BluetoothHidStatus,
     udpState: UdpConnectionState,
-    discoveredTvs: List<DiscoveredTv>,
-    isMdnsScanning: Boolean,
     hapticEnabled: Boolean,
-    initialManualIp: String,
-    bondedDevicesProvider: () -> List<BluetoothDevice>,
     onButtonChanged: (GamepadButton, Boolean) -> Unit,
     onDpadChanged: (Int) -> Unit,
     onLeftStickChanged: (Byte, Byte) -> Unit,
@@ -97,19 +97,11 @@ fun GamepadScreen(
     onSaveLayout: () -> Unit,
     onResetLayout: () -> Unit,
     onToggleHaptic: () -> Unit,
-    onSelectSurfaceStyle: (JoystickSurfaceStyle) -> Unit,
-    onRequestBtPermissions: () -> Unit,
-    onMakeDiscoverable: () -> Unit,
-    onConnectBtDevice: (BluetoothDevice) -> Unit,
-    onDisconnectBt: () -> Unit,
-    onStartMdnsScan: () -> Unit,
-    onStopMdnsScan: () -> Unit,
-    onConnectUdp: (String, Int) -> Unit,
-    onDisconnectUdp: () -> Unit
+    onOpenHub: () -> Unit,
+    onOpenConnection: () -> Unit
 ) {
     var isEditMode by remember { mutableStateOf(false) }
     var selectedControl by remember { mutableStateOf(ControlId.FACE_BUTTONS) }
-    var showConnectionDialog by remember { mutableStateOf(false) }
 
     BoxWithConstraints(
         modifier = Modifier
@@ -141,6 +133,8 @@ fun GamepadScreen(
 
         ControlId.entries.forEach { id ->
             val placement = layout[id] ?: return@forEach
+            if (!placement.isVisible) return@forEach
+
             val (baseW, baseH) = when (id) {
                 ControlId.DPAD, ControlId.FACE_BUTTONS -> 160.dp to 160.dp
                 ControlId.LEFT_STICK, ControlId.RIGHT_STICK -> 136.dp to 136.dp
@@ -262,7 +256,14 @@ fun GamepadScreen(
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .padding(top = 10.dp),
-            onOpenConnection = { showConnectionDialog = true },
+            onOpenHub = {
+                if (isEditMode) {
+                    onSaveLayout()
+                    isEditMode = false
+                }
+                onOpenHub()
+            },
+            onOpenConnection = onOpenConnection,
             onToggleHaptic = onToggleHaptic,
             onToggleEditMode = {
                 if (isEditMode) onSaveLayout()
@@ -271,57 +272,67 @@ fun GamepadScreen(
         )
 
         if (isEditMode) {
-            val activePlacement = layout[selectedControl]
-            if (activePlacement != null) {
-                LayoutEditorToolbar(
-                    selectedControl = selectedControl,
-                    placement = activePlacement,
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .padding(bottom = 10.dp),
-                    onScaleChange = { newScale ->
-                        onLayoutChanged(layout + (selectedControl to activePlacement.copy(scale = newScale)))
-                    },
-                    onAlphaChange = { newAlpha ->
-                        onLayoutChanged(layout + (selectedControl to activePlacement.copy(alpha = newAlpha)))
-                    },
-                    onReset = onResetLayout,
-                    onDone = {
-                        onSaveLayout()
-                        isEditMode = false
-                    }
-                )
+            val hiddenControls = ControlId.entries.filter { layout[it]?.isVisible == false }
+            val activePlacement = layout[selectedControl]?.takeIf { it.isVisible }
+                ?: ControlId.entries.firstOrNull { layout[it]?.isVisible == true }?.let {
+                    selectedControl = it
+                    layout[it]
+                }
+
+            Column(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                if (hiddenControls.isNotEmpty()) {
+                    HiddenControlsRestoreBar(
+                        hiddenControls = hiddenControls,
+                        onRestoreControl = { id ->
+                            val current = layout[id] ?: return@HiddenControlsRestoreBar
+                            onLayoutChanged(layout + (id to current.copy(isVisible = true)))
+                            selectedControl = id
+                        },
+                        onRestoreAll = {
+                            val restored = layout.mapValues { (_, p) -> p.copy(isVisible = true) }
+                            onLayoutChanged(restored)
+                        }
+                    )
+                }
+
+                if (activePlacement != null) {
+                    LayoutEditorToolbar(
+                        selectedControl = selectedControl,
+                        placement = activePlacement,
+                        onScaleChange = { newScale ->
+                            onLayoutChanged(layout + (selectedControl to activePlacement.copy(scale = newScale)))
+                        },
+                        onAlphaChange = { newAlpha ->
+                            onLayoutChanged(layout + (selectedControl to activePlacement.copy(alpha = newAlpha)))
+                        },
+                        onHideControl = {
+                            val updated = layout + (selectedControl to activePlacement.copy(isVisible = false))
+                            onLayoutChanged(updated)
+                            val nextVisible = ControlId.entries.firstOrNull { updated[it]?.isVisible == true }
+                            if (nextVisible != null) {
+                                selectedControl = nextVisible
+                            }
+                        },
+                        onReset = onResetLayout,
+                        onDone = {
+                            onSaveLayout()
+                            isEditMode = false
+                        }
+                    )
+                }
             }
         }
-    }
-
-    if (showConnectionDialog) {
-        ConnectionDialog(
-            surfaceStyle = surfaceStyle,
-            btStatus = btStatus,
-            udpState = udpState,
-            discoveredTvs = discoveredTvs,
-            isMdnsScanning = isMdnsScanning,
-            initialManualIp = initialManualIp,
-            bondedDevices = bondedDevicesProvider(),
-            onDismiss = {
-                onStopMdnsScan()
-                showConnectionDialog = false
-            },
-            onSelectSurfaceStyle = onSelectSurfaceStyle,
-            onRequestBtPermissions = onRequestBtPermissions,
-            onMakeDiscoverable = onMakeDiscoverable,
-            onConnectBtDevice = onConnectBtDevice,
-            onDisconnectBt = onDisconnectBt,
-            onStartMdnsScan = onStartMdnsScan,
-            onConnectUdp = onConnectUdp,
-            onDisconnectUdp = onDisconnectUdp
-        )
     }
 }
 
 @Composable
-private fun SmokedGlassAmbientBackdrop(modifier: Modifier = Modifier) {
+internal fun SmokedGlassAmbientBackdrop(modifier: Modifier = Modifier) {
     Canvas(modifier = modifier) {
         drawRect(
             brush = Brush.verticalGradient(
@@ -362,6 +373,7 @@ private fun TopStatusBar(
     hapticEnabled: Boolean,
     isEditMode: Boolean,
     modifier: Modifier = Modifier,
+    onOpenHub: () -> Unit,
     onOpenConnection: () -> Unit,
     onToggleHaptic: () -> Unit,
     onToggleEditMode: () -> Unit
@@ -399,10 +411,22 @@ private fun TopStatusBar(
                 Brush.verticalGradient(listOf(JoystickColors.GlassSpecularTop, JoystickColors.GlassBorderSide)),
                 barShape
             )
-            .padding(horizontal = 12.dp, vertical = 4.dp),
+            .padding(horizontal = 10.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
+        IconButton(
+            onClick = onOpenHub,
+            modifier = Modifier.size(28.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Apps,
+                contentDescription = "Menyu",
+                tint = JoystickColors.OpticalCyan,
+                modifier = Modifier.size(17.dp)
+            )
+        }
+
         Row(
             modifier = Modifier
                 .clip(barShape)
@@ -460,12 +484,79 @@ private fun TopStatusBar(
 }
 
 @Composable
+private fun HiddenControlsRestoreBar(
+    hiddenControls: List<ControlId>,
+    onRestoreControl: (ControlId) -> Unit,
+    onRestoreAll: () -> Unit
+) {
+    val shape = RoundedCornerShape(14.dp)
+    Row(
+        modifier = Modifier
+            .clip(shape)
+            .background(
+                Brush.verticalGradient(
+                    listOf(JoystickColors.GlassTopFill, JoystickColors.GlassBottomFill)
+                )
+            )
+            .border(1.dp, JoystickColors.EmeraldGlow.copy(alpha = 0.45f), shape)
+            .horizontalScroll(rememberScrollState())
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Text(
+            text = "Yashirilgan (${hiddenControls.size}):",
+            color = JoystickColors.TextSecondary,
+            fontSize = 11.sp
+        )
+        hiddenControls.forEach { id ->
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .background(JoystickColors.EmeraldGlow.copy(alpha = 0.18f))
+                    .border(1.dp, JoystickColors.EmeraldGlow.copy(alpha = 0.6f), RoundedCornerShape(50))
+                    .clickable { onRestoreControl(id) }
+                    .padding(horizontal = 9.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Add,
+                    contentDescription = "Qaytarish",
+                    tint = JoystickColors.EmeraldGlow,
+                    modifier = Modifier.size(13.dp)
+                )
+                Text(
+                    text = id.titleUz,
+                    color = JoystickColors.PureWhite,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Medium
+                )
+            }
+        }
+        if (hiddenControls.size > 1) {
+            Text(
+                text = "Hammasini qaytarish",
+                color = JoystickColors.OpticalCyan,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .clickable(onClick = onRestoreAll)
+                    .padding(horizontal = 6.dp, vertical = 4.dp)
+            )
+        }
+    }
+}
+
+@Composable
 private fun LayoutEditorToolbar(
     selectedControl: ControlId,
     placement: ControlPlacement,
     modifier: Modifier = Modifier,
     onScaleChange: (Float) -> Unit,
     onAlphaChange: (Float) -> Unit,
+    onHideControl: () -> Unit,
     onReset: () -> Unit,
     onDone: () -> Unit
 ) {
@@ -479,9 +570,10 @@ private fun LayoutEditorToolbar(
                 )
             )
             .border(1.dp, JoystickColors.OpticalCyan.copy(alpha = 0.55f), shape)
-            .padding(horizontal = 14.dp, vertical = 8.dp),
+            .horizontalScroll(rememberScrollState())
+            .padding(horizontal = 12.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(14.dp)
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Text(
             text = selectedControl.titleUz,
@@ -496,7 +588,7 @@ private fun LayoutEditorToolbar(
                 value = placement.scale,
                 onValueChange = onScaleChange,
                 valueRange = 0.6f..1.6f,
-                modifier = Modifier.width(105.dp),
+                modifier = Modifier.width(86.dp),
                 colors = SliderDefaults.colors(
                     thumbColor = JoystickColors.OpticalCyan,
                     activeTrackColor = JoystickColors.OpticalCyan
@@ -510,12 +602,26 @@ private fun LayoutEditorToolbar(
                 value = placement.alpha,
                 onValueChange = onAlphaChange,
                 valueRange = 0.25f..1.0f,
-                modifier = Modifier.width(105.dp),
+                modifier = Modifier.width(86.dp),
                 colors = SliderDefaults.colors(
                     thumbColor = JoystickColors.OpticalCyan,
                     activeTrackColor = JoystickColors.OpticalCyan
                 )
             )
+        }
+
+        OutlinedButton(
+            onClick = onHideControl,
+            border = BorderStroke(1.dp, JoystickColors.CrimsonAlert.copy(alpha = 0.65f))
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.VisibilityOff,
+                contentDescription = "Olib tashlash",
+                tint = JoystickColors.CrimsonAlert,
+                modifier = Modifier.size(14.dp)
+            )
+            Spacer(modifier = Modifier.width(4.dp))
+            Text("Olib tashlash", color = JoystickColors.CrimsonAlert, fontSize = 11.sp)
         }
 
         OutlinedButton(
@@ -538,7 +644,7 @@ private fun LayoutEditorToolbar(
 }
 
 @Composable
-private fun ConnectionDialog(
+fun ConnectionDialog(
     surfaceStyle: JoystickSurfaceStyle,
     btStatus: BluetoothHidStatus,
     udpState: UdpConnectionState,
@@ -564,7 +670,7 @@ private fun ConnectionDialog(
     ) {
         Surface(
             modifier = Modifier
-                .fillMaxWidth(0.82f)
+                .fillMaxWidth(0.84f)
                 .fillMaxHeight(0.88f),
             shape = RoundedCornerShape(22.dp),
             color = JoystickColors.SurfaceDark,
@@ -687,7 +793,7 @@ private fun ConnectionDialog(
                         }
 
                         Text(
-                            text = "Android TV'ga ilovasiz ham to'g'ridan-to'g'ri Gamepad sifatida ulanadi.",
+                            text = "Joystick, Pult va Klaviatura sifatida TV'ga ilovasiz ulanadi.",
                             color = JoystickColors.TextSecondary,
                             fontSize = 11.sp
                         )
@@ -831,7 +937,7 @@ private fun ConnectionDialog(
                         OutlinedTextField(
                             value = manualIp,
                             onValueChange = { manualIp = it },
-                            label = { Text("TV IP manzili (masalan: 192.168.1.100)", fontSize = 11.sp) },
+                            label = { Text("TV IP manzili (masalan: 10.24.91.244)", fontSize = 11.sp) },
                             singleLine = true,
                             colors = OutlinedTextFieldDefaults.colors(
                                 focusedBorderColor = JoystickColors.OpticalCyan,

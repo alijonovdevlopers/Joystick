@@ -1,5 +1,6 @@
 package uz.alijonov.joystick.network
 
+import android.os.SystemClock
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -17,7 +18,10 @@ import uz.alijonov.joystick.shared.UdpPacketCodec
 import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.InetAddress
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 
 sealed class UdpConnectionState {
     data object Idle : UdpConnectionState()
@@ -28,7 +32,15 @@ sealed class UdpConnectionState {
 
 class UdpTransportClient {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val sendExecutor = Executors.newSingleThreadExecutor()
     private val sequence = AtomicInteger(0)
+
+    private val latestState = AtomicReference(GamepadState())
+    private val lastSentState = AtomicReference<GamepadState?>(null)
+    private val flushScheduled = AtomicBoolean(false)
+
+    @Volatile
+    private var lastAnalogSendMs: Long = 0L
 
     private val _state = MutableStateFlow<UdpConnectionState>(UdpConnectionState.Idle)
     val state: StateFlow<UdpConnectionState> = _state.asStateFlow()
@@ -71,6 +83,7 @@ class UdpTransportClient {
                 targetAddress = resolved
                 targetPort = port
                 lastPongReceivedAtMs = 0L
+                lastSentState.set(null)
 
                 startReceiveLoop(datagramSocket, trimmedHost, port)
                 startHeartbeatLoop(trimmedHost, port)
@@ -82,18 +95,72 @@ class UdpTransportClient {
     }
 
     fun sendGamepadState(gamepadState: GamepadState) {
-        val activeSocket = socket ?: return
-        val address = targetAddress ?: return
-        val port = targetPort
+        latestState.set(gamepadState)
+        if (socket == null || targetAddress == null) return
+        scheduleFlush()
+    }
 
-        scope.launch {
+    private fun scheduleFlush() {
+        if (sendExecutor.isShutdown) return
+        if (!flushScheduled.compareAndSet(false, true)) return
+        try {
+            sendExecutor.execute {
+                try {
+                    drainLatestPackets()
+                } finally {
+                    flushScheduled.set(false)
+                    if (socket != null &&
+                        targetAddress != null &&
+                        latestState.get() != lastSentState.get() &&
+                        !sendExecutor.isShutdown
+                    ) {
+                        scheduleFlush()
+                    }
+                }
+            }
+        } catch (_: Exception) {
+            flushScheduled.set(false)
+        }
+    }
+
+    private fun drainLatestPackets() {
+        while (!sendExecutor.isShutdown) {
+            val activeSocket = socket ?: return
+            val address = targetAddress ?: return
+            val port = targetPort
+
+            var target = latestState.get()
+            val prev = lastSentState.get()
+            if (target == prev) return
+
+            val isDigitalPriority = prev == null ||
+                target.buttonsMask != prev.buttonsMask ||
+                target.dpadMask != prev.dpadMask ||
+                target.l2Analog != prev.l2Analog ||
+                target.r2Analog != prev.r2Analog
+
+            if (!isDigitalPriority) {
+                val elapsed = SystemClock.elapsedRealtime() - lastAnalogSendMs
+                if (elapsed < ANALOG_MIN_INTERVAL_MS) {
+                    try {
+                        Thread.sleep(ANALOG_MIN_INTERVAL_MS - elapsed)
+                    } catch (_: InterruptedException) {
+                        return
+                    }
+                    target = latestState.get()
+                    if (target == prev) return
+                }
+            }
+
             sendPacketInternal(
                 activeSocket,
                 address,
                 port,
                 JoystickProtocolConstants.PACKET_TYPE_INPUT,
-                gamepadState
+                target
             )
+            lastSentState.set(target)
+            lastAnalogSendMs = SystemClock.elapsedRealtime()
         }
     }
 
@@ -181,6 +248,7 @@ class UdpTransportClient {
         receiveJob?.cancel()
         receiveJob = null
         targetAddress = null
+        lastSentState.set(null)
         try {
             socket?.close()
         } catch (_: Exception) {
@@ -191,6 +259,11 @@ class UdpTransportClient {
 
     fun close() {
         disconnect()
+        sendExecutor.shutdownNow()
         scope.cancel()
+    }
+
+    companion object {
+        private const val ANALOG_MIN_INTERVAL_MS = 8L
     }
 }

@@ -2,7 +2,6 @@ package uz.alijonov.joystick
 
 import android.Manifest
 import android.bluetooth.BluetoothAdapter
-import android.bluetooth.BluetoothDevice
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -35,6 +34,7 @@ import uz.alijonov.joystick.network.UdpTransportClient
 import uz.alijonov.joystick.shared.GamepadButton
 import uz.alijonov.joystick.shared.GamepadState
 import uz.alijonov.joystick.ui.GamepadScreen
+import uz.alijonov.joystick.ui.theme.JoystickSurfaceStyle
 import uz.alijonov.joystick.ui.theme.JoystickTheme
 
 class MainActivity : ComponentActivity() {
@@ -46,6 +46,7 @@ class MainActivity : ComponentActivity() {
 
     private val gamepadStateFlow = MutableStateFlow(GamepadState())
     private val layoutFlow = MutableStateFlow<Map<ControlId, ControlPlacement>>(emptyMap())
+    private val surfaceStyleFlow = MutableStateFlow(JoystickSurfaceStyle.SMOKED_GLASS)
     private val hapticEnabledFlow = MutableStateFlow(true)
     private val btStatusFlow = MutableStateFlow<BluetoothHidStatus>(BluetoothHidStatus.Idle)
 
@@ -100,6 +101,7 @@ class MainActivity : ComponentActivity() {
         udpClient = UdpTransportClient()
 
         layoutFlow.value = layoutPrefs.loadAll()
+        surfaceStyleFlow.value = layoutPrefs.getSurfaceStyle()
         val hapticInit = layoutPrefs.isHapticEnabled()
         hapticEnabledFlow.value = hapticInit
         hapticManager.isEnabled = hapticInit
@@ -113,6 +115,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             val gamepadState by gamepadStateFlow.collectAsState()
             val layout by layoutFlow.collectAsState()
+            val surfaceStyle by surfaceStyleFlow.collectAsState()
             val btStatus by btStatusFlow.collectAsState()
             val udpState by udpClient.state.collectAsState()
             val discoveredTvs by mdnsDiscovery.discoveredTvs.collectAsState()
@@ -123,6 +126,7 @@ class MainActivity : ComponentActivity() {
                 GamepadScreen(
                     gamepadState = gamepadState,
                     layout = layout,
+                    surfaceStyle = surfaceStyle,
                     btStatus = btStatus,
                     udpState = udpState,
                     discoveredTvs = discoveredTvs,
@@ -142,6 +146,10 @@ class MainActivity : ComponentActivity() {
                         hapticEnabledFlow.value = next
                         hapticManager.isEnabled = next
                         layoutPrefs.setHapticEnabled(next)
+                    },
+                    onSelectSurfaceStyle = { style ->
+                        surfaceStyleFlow.value = style
+                        layoutPrefs.setSurfaceStyle(style)
                     },
                     onRequestBtPermissions = ::requestRequiredPermissions,
                     onMakeDiscoverable = ::makeBluetoothDiscoverable,
@@ -180,7 +188,7 @@ class MainActivity : ComponentActivity() {
     private fun handleDpadChanged(dpadMask: Int) {
         val prev = gamepadStateFlow.value
         if (prev.dpadMask != dpadMask) {
-            if (dpadMask != 0 && prev.dpadMask != dpadMask) {
+            if (dpadMask != 0) {
                 hapticManager.triggerTick()
             }
             publishState(prev.copy(dpadMask = dpadMask))

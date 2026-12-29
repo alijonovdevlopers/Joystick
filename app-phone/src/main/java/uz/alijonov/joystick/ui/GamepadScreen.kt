@@ -1,6 +1,8 @@
 package uz.alijonov.joystick.ui
 
 import android.bluetooth.BluetoothDevice
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -49,6 +51,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -62,6 +67,7 @@ import uz.alijonov.joystick.network.DiscoveredTv
 import uz.alijonov.joystick.network.UdpConnectionState
 import uz.alijonov.joystick.shared.GamepadButton
 import uz.alijonov.joystick.shared.GamepadState
+import uz.alijonov.joystick.shared.JoystickProtocolConstants
 import uz.alijonov.joystick.ui.components.AnalogStickControl
 import uz.alijonov.joystick.ui.components.EditableControlWrapper
 import uz.alijonov.joystick.ui.components.PlayStationDpad
@@ -69,11 +75,13 @@ import uz.alijonov.joystick.ui.components.PlayStationFaceButtons
 import uz.alijonov.joystick.ui.components.ShoulderPillButton
 import uz.alijonov.joystick.ui.components.SystemPillButton
 import uz.alijonov.joystick.ui.theme.JoystickColors
+import uz.alijonov.joystick.ui.theme.JoystickSurfaceStyle
 
 @Composable
 fun GamepadScreen(
     gamepadState: GamepadState,
     layout: Map<ControlId, ControlPlacement>,
+    surfaceStyle: JoystickSurfaceStyle,
     btStatus: BluetoothHidStatus,
     udpState: UdpConnectionState,
     discoveredTvs: List<DiscoveredTv>,
@@ -89,6 +97,7 @@ fun GamepadScreen(
     onSaveLayout: () -> Unit,
     onResetLayout: () -> Unit,
     onToggleHaptic: () -> Unit,
+    onSelectSurfaceStyle: (JoystickSurfaceStyle) -> Unit,
     onRequestBtPermissions: () -> Unit,
     onMakeDiscoverable: () -> Unit,
     onConnectBtDevice: (BluetoothDevice) -> Unit,
@@ -105,8 +114,18 @@ fun GamepadScreen(
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
-            .background(JoystickColors.AmoledBlack)
+            .background(
+                if (surfaceStyle == JoystickSurfaceStyle.AMOLED_BLACK) {
+                    JoystickColors.AmoledBlack
+                } else {
+                    JoystickColors.ObsidianDeep
+                }
+            )
     ) {
+        if (surfaceStyle == JoystickSurfaceStyle.SMOKED_GLASS) {
+            SmokedGlassAmbientBackdrop(modifier = Modifier.fillMaxSize())
+        }
+
         val density = LocalDensity.current
         val widthPx = with(density) { maxWidth.toPx() }
         val heightPx = with(density) { maxHeight.toPx() }
@@ -120,16 +139,15 @@ fun GamepadScreen(
             onLayoutChanged(layout + (id to updated))
         }
 
-        // Render all gamepad controls
         ControlId.entries.forEach { id ->
             val placement = layout[id] ?: return@forEach
             val (baseW, baseH) = when (id) {
-                ControlId.DPAD, ControlId.FACE_BUTTONS -> 156.dp to 156.dp
-                ControlId.LEFT_STICK, ControlId.RIGHT_STICK -> 132.dp to 132.dp
-                ControlId.L1, ControlId.L2, ControlId.R1, ControlId.R2 -> 84.dp to 42.dp
-                ControlId.L3, ControlId.R3 -> 54.dp to 36.dp
-                ControlId.PS_HOME -> 46.dp to 46.dp
-                ControlId.SELECT, ControlId.START -> 66.dp to 30.dp
+                ControlId.DPAD, ControlId.FACE_BUTTONS -> 160.dp to 160.dp
+                ControlId.LEFT_STICK, ControlId.RIGHT_STICK -> 136.dp to 136.dp
+                ControlId.L1, ControlId.L2, ControlId.R1, ControlId.R2 -> 86.dp to 44.dp
+                ControlId.L3, ControlId.R3 -> 56.dp to 38.dp
+                ControlId.PS_HOME -> 48.dp to 48.dp
+                ControlId.SELECT, ControlId.START -> 68.dp to 32.dp
             }
 
             EditableControlWrapper(
@@ -236,7 +254,6 @@ fun GamepadScreen(
             }
         }
 
-        // Top center compact status & action bar
         TopStatusBar(
             btStatus = btStatus,
             udpState = udpState,
@@ -253,7 +270,6 @@ fun GamepadScreen(
             }
         )
 
-        // Layout Editor bottom bar
         if (isEditMode) {
             val activePlacement = layout[selectedControl]
             if (activePlacement != null) {
@@ -281,6 +297,7 @@ fun GamepadScreen(
 
     if (showConnectionDialog) {
         ConnectionDialog(
+            surfaceStyle = surfaceStyle,
             btStatus = btStatus,
             udpState = udpState,
             discoveredTvs = discoveredTvs,
@@ -291,6 +308,7 @@ fun GamepadScreen(
                 onStopMdnsScan()
                 showConnectionDialog = false
             },
+            onSelectSurfaceStyle = onSelectSurfaceStyle,
             onRequestBtPermissions = onRequestBtPermissions,
             onMakeDiscoverable = onMakeDiscoverable,
             onConnectBtDevice = onConnectBtDevice,
@@ -298,6 +316,41 @@ fun GamepadScreen(
             onStartMdnsScan = onStartMdnsScan,
             onConnectUdp = onConnectUdp,
             onDisconnectUdp = onDisconnectUdp
+        )
+    }
+}
+
+@Composable
+private fun SmokedGlassAmbientBackdrop(modifier: Modifier = Modifier) {
+    Canvas(modifier = modifier) {
+        drawRect(
+            brush = Brush.verticalGradient(
+                colors = listOf(JoystickColors.ObsidianDeep, JoystickColors.ObsidianSurface)
+            )
+        )
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(
+                    JoystickColors.EmeraldGlow.copy(alpha = 0.14f),
+                    Color.Transparent
+                ),
+                center = Offset(size.width * 0.18f, size.height * 0.22f),
+                radius = size.maxDimension * 0.45f
+            ),
+            radius = size.maxDimension * 0.45f,
+            center = Offset(size.width * 0.18f, size.height * 0.22f)
+        )
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(
+                    JoystickColors.OpticalCyan.copy(alpha = 0.14f),
+                    Color.Transparent
+                ),
+                center = Offset(size.width * 0.82f, size.height * 0.78f),
+                radius = size.maxDimension * 0.45f
+            ),
+            radius = size.maxDimension * 0.45f,
+            center = Offset(size.width * 0.82f, size.height * 0.78f)
         )
     }
 }
@@ -323,7 +376,7 @@ private fun TopStatusBar(
         is BluetoothHidStatus.Error -> "BT: Xato"
         is BluetoothHidStatus.Idle -> "BT: Tayyor emas"
     }
-    val btActive = btStatus is BluetoothHidStatus.Connected
+    val isConnected = btStatus is BluetoothHidStatus.Connected || udpState is UdpConnectionState.Connected
 
     val wifiText = when (udpState) {
         is UdpConnectionState.Connected -> "Wi-Fi: ${udpState.rttMs}ms"
@@ -332,18 +385,27 @@ private fun TopStatusBar(
         is UdpConnectionState.Idle -> null
     }
 
+    val barShape = RoundedCornerShape(50)
     Row(
         modifier = modifier
-            .clip(RoundedCornerShape(50))
-            .background(JoystickColors.SurfaceDark.copy(alpha = 0.88f))
-            .border(1.dp, JoystickColors.StrokeMuted, RoundedCornerShape(50))
+            .clip(barShape)
+            .background(
+                Brush.verticalGradient(
+                    listOf(JoystickColors.GlassTopFill, JoystickColors.GlassBottomFill)
+                )
+            )
+            .border(
+                1.dp,
+                Brush.verticalGradient(listOf(JoystickColors.GlassSpecularTop, JoystickColors.GlassBorderSide)),
+                barShape
+            )
             .padding(horizontal = 12.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Row(
             modifier = Modifier
-                .clip(RoundedCornerShape(50))
+                .clip(barShape)
                 .clickable(onClick = onOpenConnection)
                 .padding(horizontal = 6.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -354,11 +416,7 @@ private fun TopStatusBar(
                     .size(8.dp)
                     .clip(CircleShape)
                     .background(
-                        if (btActive || udpState is UdpConnectionState.Connected) {
-                            JoystickColors.OpticalCyan
-                        } else {
-                            JoystickColors.TextSecondary
-                        }
+                        if (isConnected) JoystickColors.EmeraldGlow else JoystickColors.TextSecondary
                     )
             )
             Text(
@@ -394,7 +452,7 @@ private fun TopStatusBar(
             Icon(
                 imageVector = if (isEditMode) Icons.Rounded.Check else Icons.Rounded.Tune,
                 contentDescription = "Tuzilma",
-                tint = if (isEditMode) JoystickColors.OpticalCyan else JoystickColors.PureWhite,
+                tint = if (isEditMode) JoystickColors.EmeraldGlow else JoystickColors.PureWhite,
                 modifier = Modifier.size(17.dp)
             )
         }
@@ -411,11 +469,16 @@ private fun LayoutEditorToolbar(
     onReset: () -> Unit,
     onDone: () -> Unit
 ) {
+    val shape = RoundedCornerShape(18.dp)
     Row(
         modifier = modifier
-            .clip(RoundedCornerShape(18.dp))
-            .background(JoystickColors.SurfaceDark.copy(alpha = 0.94f))
-            .border(1.dp, JoystickColors.OpticalCyan.copy(alpha = 0.6f), RoundedCornerShape(18.dp))
+            .clip(shape)
+            .background(
+                Brush.verticalGradient(
+                    listOf(JoystickColors.GlassTopFill, JoystickColors.GlassBottomFill)
+                )
+            )
+            .border(1.dp, JoystickColors.OpticalCyan.copy(alpha = 0.55f), shape)
             .padding(horizontal = 14.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp)
@@ -457,16 +520,16 @@ private fun LayoutEditorToolbar(
 
         OutlinedButton(
             onClick = onReset,
-            border = androidx.compose.foundation.BorderStroke(1.dp, JoystickColors.StrokeMuted)
+            border = BorderStroke(1.dp, JoystickColors.GlassSpecularTop)
         ) {
-            Text("Boshlang'ich holatga qaytarish", color = JoystickColors.PureWhite, fontSize = 11.sp)
+            Text("Qaytarish", color = JoystickColors.PureWhite, fontSize = 11.sp)
         }
 
         Button(
             onClick = onDone,
             colors = ButtonDefaults.buttonColors(
                 containerColor = JoystickColors.OpticalCyan,
-                contentColor = JoystickColors.AmoledBlack
+                contentColor = JoystickColors.ObsidianDeep
             )
         ) {
             Text("Saqlash", fontSize = 11.sp, fontWeight = FontWeight.Bold)
@@ -476,6 +539,7 @@ private fun LayoutEditorToolbar(
 
 @Composable
 private fun ConnectionDialog(
+    surfaceStyle: JoystickSurfaceStyle,
     btStatus: BluetoothHidStatus,
     udpState: UdpConnectionState,
     discoveredTvs: List<DiscoveredTv>,
@@ -483,6 +547,7 @@ private fun ConnectionDialog(
     initialManualIp: String,
     bondedDevices: List<BluetoothDevice>,
     onDismiss: () -> Unit,
+    onSelectSurfaceStyle: (JoystickSurfaceStyle) -> Unit,
     onRequestBtPermissions: () -> Unit,
     onMakeDiscoverable: () -> Unit,
     onConnectBtDevice: (BluetoothDevice) -> Unit,
@@ -499,15 +564,20 @@ private fun ConnectionDialog(
     ) {
         Surface(
             modifier = Modifier
-                .fillMaxWidth(0.78f)
-                .fillMaxHeight(0.86f),
-            shape = RoundedCornerShape(20.dp),
+                .fillMaxWidth(0.82f)
+                .fillMaxHeight(0.88f),
+            shape = RoundedCornerShape(22.dp),
             color = JoystickColors.SurfaceDark,
-            border = androidx.compose.foundation.BorderStroke(1.dp, JoystickColors.StrokeMuted)
+            border = BorderStroke(1.dp, JoystickColors.GlassSpecularTop)
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(JoystickColors.ObsidianSurface, JoystickColors.ObsidianDeep)
+                        )
+                    )
                     .padding(18.dp)
             ) {
                 Row(
@@ -515,18 +585,68 @@ private fun ConnectionDialog(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = "Ulanish sozlamalari",
-                        color = JoystickColors.PureWhite,
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                    IconButton(onClick = onDismiss) {
-                        Icon(
-                            imageVector = Icons.Rounded.Close,
-                            contentDescription = "Yopish",
-                            tint = JoystickColors.PureWhite
+                    Column {
+                        Text(
+                            text = "Joystick sozlamalari",
+                            color = JoystickColors.PureWhite,
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Bold
                         )
+                        Text(
+                            text = "by Alijonov  •  Smoked Optical Glass III",
+                            color = JoystickColors.TextSecondary,
+                            fontSize = 11.sp
+                        )
+                    }
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        JoystickSurfaceStyle.entries.forEach { style ->
+                            val selected = style == surfaceStyle
+                            val pillShape = RoundedCornerShape(50)
+                            Box(
+                                modifier = Modifier
+                                    .clip(pillShape)
+                                    .background(
+                                        if (selected) {
+                                            Brush.horizontalGradient(
+                                                listOf(
+                                                    JoystickColors.EmeraldGlow.copy(alpha = 0.30f),
+                                                    JoystickColors.OpticalCyan.copy(alpha = 0.28f)
+                                                )
+                                            )
+                                        } else {
+                                            Brush.verticalGradient(
+                                                listOf(JoystickColors.GlassTopFill, JoystickColors.GlassBottomFill)
+                                            )
+                                        }
+                                    )
+                                    .border(
+                                        1.dp,
+                                        if (selected) JoystickColors.OpticalCyan else JoystickColors.GlassBorderSide,
+                                        pillShape
+                                    )
+                                    .clickable { onSelectSurfaceStyle(style) }
+                                    .padding(horizontal = 12.dp, vertical = 6.dp)
+                            ) {
+                                Text(
+                                    text = style.labelUz,
+                                    color = if (selected) JoystickColors.OpticalCyan else JoystickColors.PureWhite,
+                                    fontSize = 11.sp,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                                )
+                            }
+                        }
+
+                        IconButton(onClick = onDismiss) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = "Yopish",
+                                tint = JoystickColors.PureWhite
+                            )
+                        }
                     }
                 }
 
@@ -538,13 +658,16 @@ private fun ConnectionDialog(
                         .verticalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
-                    // Left column: Bluetooth HID
                     Column(
                         modifier = Modifier
                             .weight(1f)
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(JoystickColors.AmoledBlack)
-                            .border(1.dp, JoystickColors.StrokeMuted, RoundedCornerShape(14.dp))
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(
+                                Brush.verticalGradient(
+                                    listOf(JoystickColors.GlassTopFill, JoystickColors.GlassBottomFill)
+                                )
+                            )
+                            .border(1.dp, JoystickColors.GlassBorderSide, RoundedCornerShape(16.dp))
                             .padding(14.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
@@ -574,19 +697,25 @@ private fun ConnectionDialog(
                                 onClick = onRequestBtPermissions,
                                 colors = ButtonDefaults.buttonColors(
                                     containerColor = JoystickColors.OpticalCyan,
-                                    contentColor = JoystickColors.AmoledBlack
+                                    contentColor = JoystickColors.ObsidianDeep
                                 )
                             ) {
                                 Text("Bluetooth ruxsatini berish", fontSize = 12.sp)
                             }
                         } else {
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                OutlinedButton(onClick = onMakeDiscoverable) {
+                                OutlinedButton(
+                                    onClick = onMakeDiscoverable,
+                                    border = BorderStroke(1.dp, JoystickColors.OpticalCyan.copy(alpha = 0.6f))
+                                ) {
                                     Text("Ko'rinadigan qilish", color = JoystickColors.OpticalCyan, fontSize = 11.sp)
                                 }
                                 if (btStatus is BluetoothHidStatus.Connected) {
-                                    OutlinedButton(onClick = onDisconnectBt) {
-                                        Text("Uzish", color = JoystickColors.ErrorRed, fontSize = 11.sp)
+                                    OutlinedButton(
+                                        onClick = onDisconnectBt,
+                                        border = BorderStroke(1.dp, JoystickColors.CrimsonAlert.copy(alpha = 0.6f))
+                                    ) {
+                                        Text("Uzish", color = JoystickColors.CrimsonAlert, fontSize = 11.sp)
                                     }
                                 }
                             }
@@ -615,7 +744,8 @@ private fun ConnectionDialog(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .clip(RoundedCornerShape(10.dp))
-                                        .background(JoystickColors.SurfaceElevated)
+                                        .background(JoystickColors.SurfaceElevated.copy(alpha = 0.85f))
+                                        .border(1.dp, JoystickColors.GlassBorderSide, RoundedCornerShape(10.dp))
                                         .clickable { onConnectBtDevice(device) }
                                         .padding(horizontal = 10.dp, vertical = 8.dp),
                                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -628,13 +758,16 @@ private fun ConnectionDialog(
                         }
                     }
 
-                    // Right column: Wi-Fi UDP + mDNS
                     Column(
                         modifier = Modifier
                             .weight(1f)
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(JoystickColors.AmoledBlack)
-                            .border(1.dp, JoystickColors.StrokeMuted, RoundedCornerShape(14.dp))
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(
+                                Brush.verticalGradient(
+                                    listOf(JoystickColors.GlassTopFill, JoystickColors.GlassBottomFill)
+                                )
+                            )
+                            .border(1.dp, JoystickColors.GlassBorderSide, RoundedCornerShape(16.dp))
                             .padding(14.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
@@ -647,11 +780,11 @@ private fun ConnectionDialog(
                                 Icon(
                                     imageVector = Icons.Rounded.Wifi,
                                     contentDescription = null,
-                                    tint = JoystickColors.OpticalCyan
+                                    tint = JoystickColors.EmeraldGlow
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text(
-                                    text = "Wi-Fi UDP (Zaxira)",
+                                    text = "Wi-Fi UDP (Tezkor)",
                                     color = JoystickColors.PureWhite,
                                     fontWeight = FontWeight.SemiBold,
                                     fontSize = 14.sp
@@ -677,7 +810,8 @@ private fun ConnectionDialog(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(10.dp))
-                                    .background(JoystickColors.SurfaceElevated)
+                                    .background(JoystickColors.SurfaceElevated.copy(alpha = 0.85f))
+                                    .border(1.dp, JoystickColors.GlassBorderSide, RoundedCornerShape(10.dp))
                                     .clickable {
                                         manualIp = tv.hostAddress
                                         onConnectUdp(tv.hostAddress, tv.port)
@@ -690,7 +824,7 @@ private fun ConnectionDialog(
                                     Text(tv.serviceName, color = JoystickColors.PureWhite, fontSize = 12.sp)
                                     Text("${tv.hostAddress}:${tv.port}", color = JoystickColors.TextSecondary, fontSize = 10.sp)
                                 }
-                                Text("Ulash", color = JoystickColors.OpticalCyan, fontSize = 11.sp)
+                                Text("Ulash", color = JoystickColors.EmeraldGlow, fontSize = 11.sp)
                             }
                         }
 
@@ -701,7 +835,7 @@ private fun ConnectionDialog(
                             singleLine = true,
                             colors = OutlinedTextFieldDefaults.colors(
                                 focusedBorderColor = JoystickColors.OpticalCyan,
-                                unfocusedBorderColor = JoystickColors.StrokeMuted,
+                                unfocusedBorderColor = JoystickColors.GlassBorderSide,
                                 focusedTextColor = JoystickColors.PureWhite,
                                 unfocusedTextColor = JoystickColors.PureWhite
                             ),
@@ -711,18 +845,21 @@ private fun ConnectionDialog(
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Button(
                                 onClick = {
-                                    onConnectUdp(manualIp, uz.alijonov.joystick.shared.JoystickProtocolConstants.UDP_PORT)
+                                    onConnectUdp(manualIp, JoystickProtocolConstants.UDP_PORT)
                                 },
                                 colors = ButtonDefaults.buttonColors(
                                     containerColor = JoystickColors.OpticalCyan,
-                                    contentColor = JoystickColors.AmoledBlack
+                                    contentColor = JoystickColors.ObsidianDeep
                                 )
                             ) {
                                 Text("Wi-Fi orqali ulash", fontSize = 11.sp, fontWeight = FontWeight.Bold)
                             }
                             if (udpState !is UdpConnectionState.Idle) {
-                                OutlinedButton(onClick = onDisconnectUdp) {
-                                    Text("Uzish", color = JoystickColors.ErrorRed, fontSize = 11.sp)
+                                OutlinedButton(
+                                    onClick = onDisconnectUdp,
+                                    border = BorderStroke(1.dp, JoystickColors.CrimsonAlert.copy(alpha = 0.6f))
+                                ) {
+                                    Text("Uzish", color = JoystickColors.CrimsonAlert, fontSize = 11.sp)
                                 }
                             }
                         }

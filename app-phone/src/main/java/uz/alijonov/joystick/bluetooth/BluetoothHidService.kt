@@ -23,6 +23,7 @@ import android.content.pm.ServiceInfo
 import android.os.Binder
 import android.os.Build
 import android.os.IBinder
+import android.os.SystemClock
 import androidx.core.app.ActivityCompat
 import androidx.core.app.NotificationCompat
 import kotlinx.coroutines.CoroutineScope
@@ -40,6 +41,8 @@ import uz.alijonov.joystick.shared.GamepadState
 import uz.alijonov.joystick.shared.HidDescriptor
 import uz.alijonov.joystick.shared.JoystickProtocolConstants
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 
 sealed class BluetoothHidStatus {
     data object Idle : BluetoothHidStatus()
@@ -61,14 +64,26 @@ class BluetoothHidService : Service() {
     private val binder = LocalBinder()
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val hidExecutor = Executors.newSingleThreadExecutor()
+    private val reportLock = Any()
     private val reportBuffer = ByteArray(JoystickProtocolConstants.HID_REPORT_BYTE_COUNT)
+
+    private val latestState = AtomicReference(GamepadState())
+    private val lastSentState = AtomicReference<GamepadState?>(null)
+    private val flushScheduled = AtomicBoolean(false)
+
+    @Volatile
+    private var lastAnalogSendMs: Long = 0L
 
     private val _status = MutableStateFlow<BluetoothHidStatus>(BluetoothHidStatus.Idle)
     val status: StateFlow<BluetoothHidStatus> = _status.asStateFlow()
 
     private var bluetoothAdapter: BluetoothAdapter? = null
     private var hidDevice: BluetoothHidDevice? = null
+
+    @Volatile
     private var connectedHost: BluetoothDevice? = null
+
+    @Volatile
     private var isAppRegistered = false
     private var reconnectJob: Job? = null
     private var isReceiverRegistered = false
@@ -86,6 +101,7 @@ class BluetoothHidService : Service() {
                     BluetoothAdapter.STATE_OFF -> {
                         connectedHost = null
                         isAppRegistered = false
+                        lastSentState.set(null)
                         _status.value = BluetoothHidStatus.BluetoothDisabled
                         updateNotification("Bluetooth o'chirilgan")
                     }
@@ -107,6 +123,7 @@ class BluetoothHidService : Service() {
                 hidDevice = null
                 connectedHost = null
                 isAppRegistered = false
+                lastSentState.set(null)
                 _status.value = BluetoothHidStatus.Idle
             }
         }
@@ -125,6 +142,7 @@ class BluetoothHidService : Service() {
                 }
             } else {
                 connectedHost = null
+                lastSentState.set(null)
                 _status.value = BluetoothHidStatus.Idle
             }
         }
@@ -135,9 +153,11 @@ class BluetoothHidService : Service() {
                 BluetoothProfile.STATE_CONNECTED -> {
                     reconnectJob?.cancel()
                     connectedHost = device
+                    lastSentState.set(null)
                     saveLastDeviceAddress(device.address)
                     _status.value = BluetoothHidStatus.Connected(deviceName, device.address)
                     updateNotification("Ulandi: $deviceName")
+                    scheduleFlush()
                 }
 
                 BluetoothProfile.STATE_CONNECTING -> {
@@ -149,6 +169,7 @@ class BluetoothHidService : Service() {
                     val wasConnected = connectedHost?.address == device.address
                     if (wasConnected) {
                         connectedHost = null
+                        lastSentState.set(null)
                     }
                     _status.value = BluetoothHidStatus.WaitingForHost
                     updateNotification("Bluetooth ulanish kutilmoqda")
@@ -165,7 +186,8 @@ class BluetoothHidService : Service() {
             if (!hasBluetoothConnectPermission()) return
             try {
                 if (type == BluetoothHidDevice.REPORT_TYPE_INPUT) {
-                    hid.replyReport(device, type, id, reportBuffer)
+                    val snapshot = synchronized(reportLock) { reportBuffer.copyOf() }
+                    hid.replyReport(device, type, id, snapshot)
                 } else {
                     hid.reportError(device, BluetoothHidDevice.ERROR_RSP_UNSUPPORTED_REQ)
                 }
@@ -189,7 +211,9 @@ class BluetoothHidService : Service() {
     override fun onCreate() {
         super.onCreate()
         createNotificationChannel()
-        GamepadState().toHidReport(reportBuffer)
+        synchronized(reportLock) {
+            GamepadState().toHidReport(reportBuffer)
+        }
         val btManager = getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
         bluetoothAdapter = btManager?.adapter
 
@@ -220,21 +244,81 @@ class BluetoothHidService : Service() {
     }
 
     fun sendGamepadState(state: GamepadState) {
-        val device = hidDevice ?: return
-        val host = connectedHost ?: return
+        latestState.set(state)
+        if (hidDevice == null || connectedHost == null) return
         if (!hasBluetoothConnectPermission()) return
-        if (hidExecutor.isShutdown) return
+        scheduleFlush()
+    }
 
-        hidExecutor.execute {
+    private fun scheduleFlush() {
+        if (hidExecutor.isShutdown) return
+        if (!flushScheduled.compareAndSet(false, true)) return
+        try {
+            hidExecutor.execute {
+                try {
+                    drainLatestReports()
+                } finally {
+                    flushScheduled.set(false)
+                    if (connectedHost != null &&
+                        latestState.get() != lastSentState.get() &&
+                        !hidExecutor.isShutdown
+                    ) {
+                        scheduleFlush()
+                    }
+                }
+            }
+        } catch (_: Exception) {
+            flushScheduled.set(false)
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun drainLatestReports() {
+        while (!hidExecutor.isShutdown) {
+            val device = hidDevice ?: return
+            val host = connectedHost ?: return
+            if (!hasBluetoothConnectPermission()) return
+
+            var target = latestState.get()
+            val prev = lastSentState.get()
+            if (target == prev) return
+
+            val isDigitalPriority = prev == null ||
+                target.buttonsMask != prev.buttonsMask ||
+                target.dpadMask != prev.dpadMask ||
+                target.l2Analog != prev.l2Analog ||
+                target.r2Analog != prev.r2Analog
+
+            if (!isDigitalPriority) {
+                val elapsed = SystemClock.elapsedRealtime() - lastAnalogSendMs
+                if (elapsed < ANALOG_MIN_INTERVAL_MS) {
+                    try {
+                        Thread.sleep(ANALOG_MIN_INTERVAL_MS - elapsed)
+                    } catch (_: InterruptedException) {
+                        return
+                    }
+                    target = latestState.get()
+                    if (target == prev) return
+                }
+            }
+
             try {
-                state.toHidReport(reportBuffer)
-                device.sendReport(host, JoystickProtocolConstants.HID_REPORT_ID, reportBuffer)
+                val payload = synchronized(reportLock) {
+                    target.toHidReport(reportBuffer)
+                    reportBuffer.copyOf()
+                }
+                device.sendReport(host, JoystickProtocolConstants.HID_REPORT_ID, payload)
+                lastSentState.set(target)
+                lastAnalogSendMs = SystemClock.elapsedRealtime()
             } catch (_: SecurityException) {
+                return
             } catch (_: Exception) {
+                return
             }
         }
     }
 
+    @SuppressLint("MissingPermission")
     fun disconnectCurrentHost() {
         val device = hidDevice ?: return
         val host = connectedHost ?: return
@@ -313,7 +397,7 @@ class BluetoothHidService : Service() {
             800,
             9,
             0,
-            11250,
+            8000,
             BluetoothHidDeviceAppQosSettings.MAX
         )
 
@@ -339,6 +423,7 @@ class BluetoothHidService : Service() {
         }
     }
 
+    @SuppressLint("MissingPermission")
     private fun tryReconnectLastDevice() {
         val lastAddr = prefs.getString("last_bt_address", null) ?: return
         val adapter = bluetoothAdapter ?: return
@@ -482,6 +567,7 @@ class BluetoothHidService : Service() {
     companion object {
         private const val CHANNEL_ID = "joystick_hid_channel"
         private const val NOTIFICATION_ID = 1001
+        private const val ANALOG_MIN_INTERVAL_MS = 8L
         const val ACTION_STOP_SERVICE = "uz.alijonov.joystick.ACTION_STOP_HID_SERVICE"
     }
 }

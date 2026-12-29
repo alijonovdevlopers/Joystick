@@ -2,6 +2,7 @@ package uz.alijonov.joystick.data
 
 import android.content.Context
 import android.content.SharedPreferences
+import uz.alijonov.joystick.ui.theme.JoystickSurfaceStyle
 
 enum class ControlId(
     val key: String,
@@ -9,25 +10,25 @@ enum class ControlId(
     val defaultX: Float,
     val defaultY: Float,
     val defaultScale: Float = 1.0f,
-    val defaultAlpha: Float = 0.92f
+    val defaultAlpha: Float = 0.94f
 ) {
-    L2("l2", "L2", 0.09f, 0.13f, 1.0f, 0.92f),
-    L1("l1", "L1", 0.21f, 0.13f, 1.0f, 0.92f),
-    R1("r1", "R1", 0.79f, 0.13f, 1.0f, 0.92f),
-    R2("r2", "R2", 0.91f, 0.13f, 1.0f, 0.92f),
+    L2("l2", "L2", 0.09f, 0.13f, 1.0f, 0.94f),
+    L1("l1", "L1", 0.21f, 0.13f, 1.0f, 0.94f),
+    R1("r1", "R1", 0.79f, 0.13f, 1.0f, 0.94f),
+    R2("r2", "R2", 0.91f, 0.13f, 1.0f, 0.94f),
 
-    DPAD("dpad", "D-Pad", 0.15f, 0.46f, 1.0f, 0.95f),
-    FACE_BUTTONS("face", "△ ○ × □", 0.85f, 0.46f, 1.0f, 0.95f),
+    DPAD("dpad", "D-Pad", 0.15f, 0.46f, 1.0f, 0.96f),
+    FACE_BUTTONS("face", "△ ○ × □", 0.85f, 0.46f, 1.0f, 0.96f),
 
-    LEFT_STICK("lstick", "Chap stik", 0.30f, 0.76f, 1.0f, 0.95f),
-    RIGHT_STICK("rstick", "O'ng stik", 0.70f, 0.76f, 1.0f, 0.95f),
+    LEFT_STICK("lstick", "Chap stik", 0.30f, 0.76f, 1.0f, 0.96f),
+    RIGHT_STICK("rstick", "O'ng stik", 0.70f, 0.76f, 1.0f, 0.96f),
 
-    SELECT("select", "Select", 0.42f, 0.33f, 0.95f, 0.90f),
-    PS_HOME("ps", "PS", 0.50f, 0.33f, 1.0f, 0.95f),
-    START("start", "Start", 0.58f, 0.33f, 0.95f, 0.90f),
+    SELECT("select", "Select", 0.42f, 0.33f, 0.95f, 0.92f),
+    PS_HOME("ps", "PS", 0.50f, 0.33f, 1.0f, 0.96f),
+    START("start", "Start", 0.58f, 0.33f, 0.95f, 0.92f),
 
-    L3("l3", "L3", 0.11f, 0.82f, 0.90f, 0.85f),
-    R3("r3", "R3", 0.89f, 0.82f, 0.90f, 0.85f)
+    L3("l3", "L3", 0.11f, 0.82f, 0.90f, 0.88f),
+    R3("r3", "R3", 0.89f, 0.82f, 0.90f, 0.88f)
 }
 
 data class ControlPlacement(
@@ -73,6 +74,14 @@ class LayoutPreferences(context: Context) {
 
     fun setHapticEnabled(enabled: Boolean) {
         prefs.edit().putBoolean("haptic_enabled", enabled).apply()
+    }
+
+    fun getSurfaceStyle(): JoystickSurfaceStyle {
+        return JoystickSurfaceStyle.fromKey(prefs.getString("surface_style", null))
+    }
+
+    fun setSurfaceStyle(style: JoystickSurfaceStyle) {
+        prefs.edit().putString("surface_style", style.key).apply()
     }
 
     fun getLastManualIp(): String = prefs.getString("last_manual_ip", "") ?: ""

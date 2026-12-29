@@ -36,6 +36,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
@@ -54,13 +55,17 @@ import uz.alijonov.joystick.tv.service.UdpReceiverService
 import java.net.Inet4Address
 import java.net.NetworkInterface
 
-private val AmoledBlack = Color(0xFF000000)
-private val SurfaceDark = Color(0xFF0A0D10)
+private val ObsidianDeep = Color(0xFF05080D)
+private val ObsidianSurface = Color(0xFF060B10)
+private val GlassTop = Color(0x14FFFFFF)
+private val GlassBottom = Color(0xC2080E14)
+private val GlassSpecular = Color(0x3DFFFFFF)
+private val GlassSideBorder = Color(0x1FFFFFFF)
 private val OpticalCyan = Color(0xFF00F5D4)
+private val EmeraldGlow = Color(0xFF10B981)
 private val OpticalCyanDim = Color(0x3300F5D4)
 private val PureWhite = Color(0xFFFFFFFF)
-private val MutedStroke = Color(0x44FFFFFF)
-private val TextMuted = Color(0xFF8A949E)
+private val TextMuted = Color(0xFF94A3B8)
 
 class TvMainActivity : ComponentActivity() {
 
@@ -83,8 +88,9 @@ class TvMainActivity : ComponentActivity() {
             MaterialTheme(
                 colorScheme = darkColorScheme(
                     primary = OpticalCyan,
-                    background = AmoledBlack,
-                    surface = SurfaceDark,
+                    secondary = EmeraldGlow,
+                    background = ObsidianDeep,
+                    surface = ObsidianSurface,
                     onBackground = PureWhite,
                     onSurface = PureWhite
                 )
@@ -131,175 +137,194 @@ private fun TvDashboardScreen(
     accessibilityEnabled: Boolean,
     onOpenAccessibilitySettings: () -> Unit
 ) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(AmoledBlack)
-            .padding(36.dp),
-        verticalArrangement = Arrangement.SpaceBetween
-    ) {
-        // Header
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column {
-                Text(
-                    text = "JOYSTICK TV",
-                    color = PureWhite,
-                    fontSize = 28.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 2.sp
-                )
-                Text(
-                    text = "Past kechikishli Wi-Fi Gamepad qabul qiluvchi",
-                    color = TextMuted,
-                    fontSize = 14.sp
-                )
-            }
-
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                StatusBadge(
-                    label = if (receiverStatus.isMdnsRegistered) "mDNS: Faol" else "mDNS: O'chiq",
-                    active = receiverStatus.isMdnsRegistered
-                )
-                StatusBadge(
-                    label = if (receiverStatus.connectedClientIp != null) {
-                        "Ulandi: ${receiverStatus.connectedClientIp}"
-                    } else {
-                        "Ulanish kutilmoqda"
-                    },
-                    active = receiverStatus.connectedClientIp != null
-                )
-            }
+    Box(modifier = Modifier.fillMaxSize().background(ObsidianDeep)) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            drawRect(Brush.verticalGradient(listOf(ObsidianDeep, ObsidianSurface)))
+            drawCircle(
+                brush = Brush.radialGradient(
+                    listOf(EmeraldGlow.copy(alpha = 0.14f), Color.Transparent),
+                    center = Offset(size.width * 0.15f, size.height * 0.2f),
+                    radius = size.maxDimension * 0.45f
+                ),
+                radius = size.maxDimension * 0.45f,
+                center = Offset(size.width * 0.15f, size.height * 0.2f)
+            )
+            drawCircle(
+                brush = Brush.radialGradient(
+                    listOf(OpticalCyan.copy(alpha = 0.14f), Color.Transparent),
+                    center = Offset(size.width * 0.85f, size.height * 0.8f),
+                    radius = size.maxDimension * 0.45f
+                ),
+                radius = size.maxDimension * 0.45f,
+                center = Offset(size.width * 0.85f, size.height * 0.8f)
+            )
         }
 
-        // Middle Info + Live Input Indicator
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(24.dp),
-            verticalAlignment = Alignment.CenterVertically
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(36.dp),
+            verticalArrangement = Arrangement.SpaceBetween
         ) {
-            // Left: Network & Accessibility card
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .clip(RoundedCornerShape(18.dp))
-                    .background(SurfaceDark)
-                    .border(1.dp, MutedStroke, RoundedCornerShape(18.dp))
-                    .padding(22.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = "Tarmoq ma'lumotlari",
-                    color = OpticalCyan,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Bold
-                )
-                InfoRow("TV IP manzili", "$localIp : ${JoystickProtocolConstants.UDP_PORT}")
-                InfoRow("Qabul qilingan paketlar", "${receiverStatus.packetsReceived}")
-                InfoRow(
-                    "Tizim ko'prigi",
-                    if (accessibilityEnabled) "Yoqilgan (Faol)" else "O'chirilgan"
-                )
+                Column {
+                    Text(
+                        text = "JOYSTICK TV",
+                        color = PureWhite,
+                        fontSize = 28.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 2.sp
+                    )
+                    Text(
+                        text = "by Alijonov  •  Past kechikishli Wi-Fi Gamepad qabul qiluvchi",
+                        color = TextMuted,
+                        fontSize = 13.sp
+                    )
+                }
 
-                if (!accessibilityEnabled) {
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Button(
-                        onClick = onOpenAccessibilitySettings,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = OpticalCyan,
-                            contentColor = AmoledBlack
-                        )
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    StatusBadge(
+                        label = if (receiverStatus.isMdnsRegistered) "mDNS: Faol" else "mDNS: O'chiq",
+                        active = receiverStatus.isMdnsRegistered
+                    )
+                    StatusBadge(
+                        label = if (receiverStatus.connectedClientIp != null) {
+                            "Ulandi: ${receiverStatus.connectedClientIp}"
+                        } else {
+                            "Ulanish kutilmoqda"
+                        },
+                        active = receiverStatus.connectedClientIp != null
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(24.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                val cardShape = RoundedCornerShape(20.dp)
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(cardShape)
+                        .background(Brush.verticalGradient(listOf(GlassTop, GlassBottom)))
+                        .border(1.dp, Brush.verticalGradient(listOf(GlassSpecular, GlassSideBorder)), cardShape)
+                        .padding(22.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Text(
+                        text = "Tarmoq ma'lumotlari",
+                        color = OpticalCyan,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    InfoRow("TV IP manzili", "$localIp : ${JoystickProtocolConstants.UDP_PORT}")
+                    InfoRow("Qabul qilingan paketlar", "${receiverStatus.packetsReceived}")
+                    InfoRow(
+                        "Tizim ko'prigi",
+                        if (accessibilityEnabled) "Yoqilgan (Faol)" else "O'chirilgan"
+                    )
+
+                    if (!accessibilityEnabled) {
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Button(
+                            onClick = onOpenAccessibilitySettings,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = OpticalCyan,
+                                contentColor = ObsidianDeep
+                            )
+                        ) {
+                            Text(
+                                text = "Maxsus imkoniyatni yoqish",
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                }
+
+                Column(
+                    modifier = Modifier
+                        .weight(1.3f)
+                        .clip(cardShape)
+                        .background(Brush.verticalGradient(listOf(GlassTop, GlassBottom)))
+                        .border(1.dp, Brush.verticalGradient(listOf(GlassSpecular, GlassSideBorder)), cardShape)
+                        .padding(22.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    Text(
+                        text = "Jonli tugma indikatori",
+                        color = OpticalCyan,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceEvenly,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(
-                            text = "Maxsus imkoniyatni yoqish",
-                            fontWeight = FontWeight.Bold
-                        )
+                        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            IndicatorChip("↑", gamepadState.isDpadPressed(DpadDirection.UP))
+                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                IndicatorChip("←", gamepadState.isDpadPressed(DpadDirection.LEFT))
+                                IndicatorChip("→", gamepadState.isDpadPressed(DpadDirection.RIGHT))
+                            }
+                            IndicatorChip("↓", gamepadState.isDpadPressed(DpadDirection.DOWN))
+                        }
+
+                        StickIndicator("L", gamepadState.leftX, gamepadState.leftY)
+                        StickIndicator("R", gamepadState.rightX, gamepadState.rightY)
+
+                        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            IndicatorChip("△", gamepadState.isPressed(GamepadButton.TRIANGLE))
+                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                IndicatorChip("□", gamepadState.isPressed(GamepadButton.SQUARE))
+                                IndicatorChip("○", gamepadState.isPressed(GamepadButton.CIRCLE))
+                            }
+                            IndicatorChip("×", gamepadState.isPressed(GamepadButton.CROSS))
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceEvenly
+                    ) {
+                        IndicatorChip("L2", gamepadState.isPressed(GamepadButton.L2))
+                        IndicatorChip("L1", gamepadState.isPressed(GamepadButton.L1))
+                        IndicatorChip("SELECT", gamepadState.isPressed(GamepadButton.SELECT))
+                        IndicatorChip("PS", gamepadState.isPressed(GamepadButton.PS_HOME))
+                        IndicatorChip("START", gamepadState.isPressed(GamepadButton.START))
+                        IndicatorChip("R1", gamepadState.isPressed(GamepadButton.R1))
+                        IndicatorChip("R2", gamepadState.isPressed(GamepadButton.R2))
                     }
                 }
             }
 
-            // Right: Live Input Indicator
-            Column(
-                modifier = Modifier
-                    .weight(1.3f)
-                    .clip(RoundedCornerShape(18.dp))
-                    .background(SurfaceDark)
-                    .border(1.dp, MutedStroke, RoundedCornerShape(18.dp))
-                    .padding(22.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
-            ) {
-                Text(
-                    text = "Jonli tugma indikatori",
-                    color = OpticalCyan,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Bold
-                )
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceEvenly,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    // D-Pad indicators
-                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        IndicatorChip("↑", gamepadState.isDpadPressed(DpadDirection.UP))
-                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            IndicatorChip("←", gamepadState.isDpadPressed(DpadDirection.LEFT))
-                            IndicatorChip("→", gamepadState.isDpadPressed(DpadDirection.RIGHT))
-                        }
-                        IndicatorChip("↓", gamepadState.isDpadPressed(DpadDirection.DOWN))
-                    }
-
-                    // Analog sticks
-                    StickIndicator("L", gamepadState.leftX, gamepadState.leftY)
-                    StickIndicator("R", gamepadState.rightX, gamepadState.rightY)
-
-                    // PlayStation face buttons
-                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        IndicatorChip("△", gamepadState.isPressed(GamepadButton.TRIANGLE))
-                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            IndicatorChip("□", gamepadState.isPressed(GamepadButton.SQUARE))
-                            IndicatorChip("○", gamepadState.isPressed(GamepadButton.CIRCLE))
-                        }
-                        IndicatorChip("×", gamepadState.isPressed(GamepadButton.CROSS))
-                    }
-                }
-
-                // Shoulder & System buttons
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceEvenly
-                ) {
-                    IndicatorChip("L2", gamepadState.isPressed(GamepadButton.L2))
-                    IndicatorChip("L1", gamepadState.isPressed(GamepadButton.L1))
-                    IndicatorChip("SELECT", gamepadState.isPressed(GamepadButton.SELECT))
-                    IndicatorChip("PS", gamepadState.isPressed(GamepadButton.PS_HOME))
-                    IndicatorChip("START", gamepadState.isPressed(GamepadButton.START))
-                    IndicatorChip("R1", gamepadState.isPressed(GamepadButton.R1))
-                    IndicatorChip("R2", gamepadState.isPressed(GamepadButton.R2))
-                }
-            }
+            Text(
+                text = "Maslahat: Telefondagi Joystick ilovasidan Bluetooth orqali to'g'ridan-to'g'ri yoki Wi-Fi orqali ushbu IP manzilga ulaning.",
+                color = TextMuted,
+                fontSize = 12.sp
+            )
         }
-
-        // Footer hint
-        Text(
-            text = "Maslahat: Telefondagi Joystick ilovasidan Bluetooth orqali to'g'ridan-to'g'ri yoki Wi-Fi orqali ushbu IP manzilga ulaning.",
-            color = TextMuted,
-            fontSize = 12.sp
-        )
     }
 }
 
 @Composable
 private fun StatusBadge(label: String, active: Boolean) {
+    val shape = RoundedCornerShape(50)
     Row(
         modifier = Modifier
-            .clip(RoundedCornerShape(50))
-            .background(if (active) OpticalCyanDim else SurfaceDark)
-            .border(1.dp, if (active) OpticalCyan else MutedStroke, RoundedCornerShape(50))
+            .clip(shape)
+            .background(
+                if (active) Brush.horizontalGradient(listOf(EmeraldGlow.copy(alpha = 0.24f), OpticalCyanDim))
+                else Brush.verticalGradient(listOf(GlassTop, GlassBottom))
+            )
+            .border(1.dp, if (active) OpticalCyan else GlassSideBorder, shape)
             .padding(horizontal = 14.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -308,7 +333,7 @@ private fun StatusBadge(label: String, active: Boolean) {
             modifier = Modifier
                 .size(8.dp)
                 .clip(CircleShape)
-                .background(if (active) OpticalCyan else TextMuted)
+                .background(if (active) EmeraldGlow else TextMuted)
         )
         Text(text = label, color = PureWhite, fontSize = 12.sp, fontWeight = FontWeight.Medium)
     }
@@ -327,11 +352,12 @@ private fun InfoRow(title: String, value: String) {
 
 @Composable
 private fun IndicatorChip(label: String, active: Boolean) {
+    val shape = RoundedCornerShape(8.dp)
     Box(
         modifier = Modifier
-            .clip(RoundedCornerShape(8.dp))
-            .background(if (active) OpticalCyanDim else AmoledBlack)
-            .border(1.dp, if (active) OpticalCyan else MutedStroke, RoundedCornerShape(8.dp))
+            .clip(shape)
+            .background(if (active) OpticalCyanDim else ObsidianDeep.copy(alpha = 0.75f))
+            .border(1.dp, if (active) OpticalCyan else GlassSideBorder, shape)
             .padding(horizontal = 10.dp, vertical = 6.dp),
         contentAlignment = Alignment.Center
     ) {
@@ -351,7 +377,7 @@ private fun StickIndicator(label: String, x: Byte, y: Byte) {
             val radius = size.minDimension * 0.44f
             val center = Offset(size.width / 2f, size.height / 2f)
             drawCircle(
-                color = MutedStroke,
+                color = GlassSpecular,
                 radius = radius,
                 center = center,
                 style = Stroke(width = 1.5.dp.toPx())

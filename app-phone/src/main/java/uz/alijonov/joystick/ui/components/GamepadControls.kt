@@ -3,8 +3,6 @@ package uz.alijonov.joystick.ui.components
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
@@ -25,12 +23,19 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
@@ -43,6 +48,7 @@ import uz.alijonov.joystick.data.ControlPlacement
 import uz.alijonov.joystick.shared.DpadDirection
 import uz.alijonov.joystick.shared.GamepadButton
 import uz.alijonov.joystick.ui.theme.JoystickColors
+import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.hypot
@@ -131,29 +137,70 @@ fun ShoulderPillButton(
     onPressChanged: (Boolean) -> Unit
 ) {
     val currentOnPressChanged by rememberUpdatedState(onPressChanged)
-    val borderColor = if (isPressed) JoystickColors.OpticalCyan else JoystickColors.StrokeMuted
-    val bgColor = if (isPressed) JoystickColors.OpticalCyanDim else JoystickColors.SurfaceDark.copy(alpha = 0.65f)
+    val shape = RoundedCornerShape(14.dp)
+    val fillBrush = if (isPressed) {
+        Brush.verticalGradient(
+            listOf(
+                JoystickColors.OpticalCyan.copy(alpha = 0.34f),
+                JoystickColors.EmeraldGlow.copy(alpha = 0.20f)
+            )
+        )
+    } else {
+        Brush.verticalGradient(
+            listOf(
+                JoystickColors.GlassTopFill,
+                JoystickColors.GlassBottomFill
+            )
+        )
+    }
+    val borderBrush = if (isPressed) {
+        Brush.verticalGradient(listOf(JoystickColors.OpticalCyan, JoystickColors.EmeraldGlow))
+    } else {
+        Brush.verticalGradient(listOf(JoystickColors.GlassSpecularTop, JoystickColors.GlassBorderSide))
+    }
     val textColor = if (isPressed) JoystickColors.OpticalCyan else JoystickColors.PureWhite
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .clip(RoundedCornerShape(14.dp))
-            .background(bgColor)
-            .border(1.4.dp, borderColor, RoundedCornerShape(14.dp))
+            .clip(shape)
+            .background(fillBrush)
+            .border(1.3.dp, borderBrush, shape)
             .then(
                 if (!isEditMode) {
                     Modifier.pointerInput(label) {
-                        awaitEachGesture {
-                            val down = awaitFirstDown(requireUnconsumed = false)
-                            val pointerId = down.id
-                            currentOnPressChanged(true)
+                        awaitPointerEventScope {
+                            val activeIds = mutableSetOf<PointerId>()
+                            var wasPressed = false
                             try {
-                                do {
-                                    val event = awaitPointerEvent()
-                                } while (event.changes.any { it.id == pointerId && it.pressed })
+                                while (true) {
+                                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                                    val w = size.width.toFloat()
+                                    val h = size.height.toFloat()
+                                    for (change in event.changes) {
+                                        if (change.pressed) {
+                                            val inBounds = change.position.x in -12f..(w + 12f) &&
+                                                change.position.y in -12f..(h + 12f)
+                                            if (!change.previousPressed && inBounds) {
+                                                activeIds.add(change.id)
+                                                change.consume()
+                                            } else if (change.id in activeIds) {
+                                                change.consume()
+                                            }
+                                        } else {
+                                            activeIds.remove(change.id)
+                                        }
+                                    }
+                                    val nowPressed = activeIds.isNotEmpty()
+                                    if (nowPressed != wasPressed) {
+                                        wasPressed = nowPressed
+                                        currentOnPressChanged(nowPressed)
+                                    }
+                                }
                             } finally {
-                                currentOnPressChanged(false)
+                                if (wasPressed) {
+                                    currentOnPressChanged(false)
+                                }
                             }
                         }
                     }
@@ -183,28 +230,75 @@ fun SystemPillButton(
 ) {
     val currentOnPressChanged by rememberUpdatedState(onPressChanged)
     val shape = if (isPsHome) CircleShape else RoundedCornerShape(50)
-    val borderColor = if (isPressed || isPsHome) JoystickColors.OpticalCyan else JoystickColors.StrokeMuted
-    val bgColor = if (isPressed) JoystickColors.OpticalCyanDim else JoystickColors.SurfaceDark.copy(alpha = 0.7f)
+    val fillBrush = if (isPressed) {
+        Brush.verticalGradient(
+            listOf(
+                JoystickColors.OpticalCyan.copy(alpha = 0.38f),
+                JoystickColors.EmeraldGlow.copy(alpha = 0.24f)
+            )
+        )
+    } else if (isPsHome) {
+        Brush.radialGradient(
+            listOf(
+                JoystickColors.OpticalCyan.copy(alpha = 0.18f),
+                JoystickColors.GlassBottomFill
+            )
+        )
+    } else {
+        Brush.verticalGradient(
+            listOf(
+                JoystickColors.GlassTopFill,
+                JoystickColors.GlassBottomFill
+            )
+        )
+    }
+    val borderBrush = if (isPressed || isPsHome) {
+        Brush.verticalGradient(listOf(JoystickColors.OpticalCyan, JoystickColors.EmeraldGlow.copy(alpha = 0.7f)))
+    } else {
+        Brush.verticalGradient(listOf(JoystickColors.GlassSpecularTop, JoystickColors.GlassBorderSide))
+    }
 
     Box(
         modifier = Modifier
             .fillMaxSize()
             .clip(shape)
-            .background(bgColor)
-            .border(1.2.dp, borderColor, shape)
+            .background(fillBrush)
+            .border(1.2.dp, borderBrush, shape)
             .then(
                 if (!isEditMode) {
                     Modifier.pointerInput(label) {
-                        awaitEachGesture {
-                            val down = awaitFirstDown(requireUnconsumed = false)
-                            val pointerId = down.id
-                            currentOnPressChanged(true)
+                        awaitPointerEventScope {
+                            val activeIds = mutableSetOf<PointerId>()
+                            var wasPressed = false
                             try {
-                                do {
-                                    val event = awaitPointerEvent()
-                                } while (event.changes.any { it.id == pointerId && it.pressed })
+                                while (true) {
+                                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                                    val w = size.width.toFloat()
+                                    val h = size.height.toFloat()
+                                    for (change in event.changes) {
+                                        if (change.pressed) {
+                                            val inBounds = change.position.x in -10f..(w + 10f) &&
+                                                change.position.y in -10f..(h + 10f)
+                                            if (!change.previousPressed && inBounds) {
+                                                activeIds.add(change.id)
+                                                change.consume()
+                                            } else if (change.id in activeIds) {
+                                                change.consume()
+                                            }
+                                        } else {
+                                            activeIds.remove(change.id)
+                                        }
+                                    }
+                                    val nowPressed = activeIds.isNotEmpty()
+                                    if (nowPressed != wasPressed) {
+                                        wasPressed = nowPressed
+                                        currentOnPressChanged(nowPressed)
+                                    }
+                                }
                             } finally {
-                                currentOnPressChanged(false)
+                                if (wasPressed) {
+                                    currentOnPressChanged(false)
+                                }
                             }
                         }
                     }
@@ -230,88 +324,146 @@ fun PlayStationFaceButtons(
     isEditMode: Boolean,
     onButtonChanged: (GamepadButton, Boolean) -> Unit
 ) {
-    Box(modifier = Modifier.fillMaxSize()) {
-        // Top: Triangle
-        FaceActionButton(
-            button = GamepadButton.TRIANGLE,
-            isPressed = (pressedButtonsMask and GamepadButton.TRIANGLE.bitMask) != 0,
-            isEditMode = isEditMode,
-            modifier = Modifier
-                .fillMaxSize(0.36f)
-                .align(Alignment.TopCenter),
-            onPressChanged = { onButtonChanged(GamepadButton.TRIANGLE, it) }
-        )
-        // Right: Circle
-        FaceActionButton(
-            button = GamepadButton.CIRCLE,
-            isPressed = (pressedButtonsMask and GamepadButton.CIRCLE.bitMask) != 0,
-            isEditMode = isEditMode,
-            modifier = Modifier
-                .fillMaxSize(0.36f)
-                .align(Alignment.CenterEnd),
-            onPressChanged = { onButtonChanged(GamepadButton.CIRCLE, it) }
-        )
-        // Bottom: Cross
-        FaceActionButton(
-            button = GamepadButton.CROSS,
-            isPressed = (pressedButtonsMask and GamepadButton.CROSS.bitMask) != 0,
-            isEditMode = isEditMode,
-            modifier = Modifier
-                .fillMaxSize(0.36f)
-                .align(Alignment.BottomCenter),
-            onPressChanged = { onButtonChanged(GamepadButton.CROSS, it) }
-        )
-        // Left: Square
-        FaceActionButton(
-            button = GamepadButton.SQUARE,
-            isPressed = (pressedButtonsMask and GamepadButton.SQUARE.bitMask) != 0,
-            isEditMode = isEditMode,
-            modifier = Modifier
-                .fillMaxSize(0.36f)
-                .align(Alignment.CenterStart),
-            onPressChanged = { onButtonChanged(GamepadButton.SQUARE, it) }
-        )
-    }
-}
-
-@Composable
-private fun FaceActionButton(
-    button: GamepadButton,
-    isPressed: Boolean,
-    isEditMode: Boolean,
-    modifier: Modifier = Modifier,
-    onPressChanged: (Boolean) -> Unit
-) {
-    val currentOnPressChanged by rememberUpdatedState(onPressChanged)
-    val ringColor = if (isPressed) JoystickColors.OpticalCyan else JoystickColors.StrokeMuted
-    val symbolColor = if (isPressed) JoystickColors.OpticalCyan else JoystickColors.PureWhite
-    val fillColor = if (isPressed) JoystickColors.OpticalCyanDim else JoystickColors.SurfaceDark.copy(alpha = 0.72f)
+    val currentOnButtonChanged by rememberUpdatedState(onButtonChanged)
 
     Box(
-        modifier = modifier
-            .clip(CircleShape)
-            .background(fillColor)
-            .border(1.4.dp, ringColor, CircleShape)
+        modifier = Modifier
+            .fillMaxSize()
             .then(
                 if (!isEditMode) {
-                    Modifier.pointerInput(button) {
-                        awaitEachGesture {
-                            val down = awaitFirstDown(requireUnconsumed = false)
-                            val pointerId = down.id
-                            currentOnPressChanged(true)
+                    Modifier.pointerInput(Unit) {
+                        awaitPointerEventScope {
+                            val pointerToButton = mutableMapOf<PointerId, GamepadButton>()
+                            var previousButtons = emptySet<GamepadButton>()
                             try {
-                                do {
-                                    val event = awaitPointerEvent()
-                                } while (event.changes.any { it.id == pointerId && it.pressed })
+                                while (true) {
+                                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                                    val w = size.width.toFloat()
+                                    val h = size.height.toFloat()
+                                    for (change in event.changes) {
+                                        if (change.pressed) {
+                                            if (!change.previousPressed || change.id in pointerToButton) {
+                                                val matched = hitTestFaceButton(change.position, w, h)
+                                                if (matched != null) {
+                                                    pointerToButton[change.id] = matched
+                                                    change.consume()
+                                                } else if (change.id in pointerToButton) {
+                                                    pointerToButton.remove(change.id)
+                                                }
+                                            }
+                                        } else {
+                                            pointerToButton.remove(change.id)
+                                        }
+                                    }
+                                    val currentButtons = pointerToButton.values.toSet()
+                                    if (currentButtons != previousButtons) {
+                                        for (btn in currentButtons - previousButtons) {
+                                            currentOnButtonChanged(btn, true)
+                                        }
+                                        for (btn in previousButtons - currentButtons) {
+                                            currentOnButtonChanged(btn, false)
+                                        }
+                                        previousButtons = currentButtons
+                                    }
+                                }
                             } finally {
-                                currentOnPressChanged(false)
+                                for (btn in previousButtons) {
+                                    currentOnButtonChanged(btn, false)
+                                }
                             }
                         }
                     }
                 } else {
                     Modifier
                 }
-            ),
+            )
+    ) {
+        FaceActionButtonVisual(
+            button = GamepadButton.TRIANGLE,
+            isPressed = (pressedButtonsMask and GamepadButton.TRIANGLE.bitMask) != 0,
+            modifier = Modifier
+                .fillMaxSize(0.38f)
+                .align(Alignment.TopCenter)
+        )
+        FaceActionButtonVisual(
+            button = GamepadButton.CIRCLE,
+            isPressed = (pressedButtonsMask and GamepadButton.CIRCLE.bitMask) != 0,
+            modifier = Modifier
+                .fillMaxSize(0.38f)
+                .align(Alignment.CenterEnd)
+        )
+        FaceActionButtonVisual(
+            button = GamepadButton.CROSS,
+            isPressed = (pressedButtonsMask and GamepadButton.CROSS.bitMask) != 0,
+            modifier = Modifier
+                .fillMaxSize(0.38f)
+                .align(Alignment.BottomCenter)
+        )
+        FaceActionButtonVisual(
+            button = GamepadButton.SQUARE,
+            isPressed = (pressedButtonsMask and GamepadButton.SQUARE.bitMask) != 0,
+            modifier = Modifier
+                .fillMaxSize(0.38f)
+                .align(Alignment.CenterStart)
+        )
+    }
+}
+
+private fun hitTestFaceButton(pos: Offset, w: Float, h: Float): GamepadButton? {
+    if (w <= 0f || h <= 0f) return null
+    val minDim = w.coerceAtMost(h)
+    val maxHitRadius = minDim * 0.36f
+    val candidates = arrayOf(
+        GamepadButton.TRIANGLE to Offset(w * 0.50f, h * 0.19f),
+        GamepadButton.CIRCLE to Offset(w * 0.81f, h * 0.50f),
+        GamepadButton.CROSS to Offset(w * 0.50f, h * 0.81f),
+        GamepadButton.SQUARE to Offset(w * 0.19f, h * 0.50f)
+    )
+    var bestButton: GamepadButton? = null
+    var bestDist = Float.MAX_VALUE
+    for ((btn, center) in candidates) {
+        val d = hypot(pos.x - center.x, pos.y - center.y)
+        if (d < bestDist) {
+            bestDist = d
+            bestButton = btn
+        }
+    }
+    return if (bestDist <= maxHitRadius) bestButton else null
+}
+
+@Composable
+private fun FaceActionButtonVisual(
+    button: GamepadButton,
+    isPressed: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val fillBrush = if (isPressed) {
+        Brush.radialGradient(
+            listOf(
+                JoystickColors.OpticalCyan.copy(alpha = 0.42f),
+                JoystickColors.EmeraldGlow.copy(alpha = 0.22f)
+            )
+        )
+    } else {
+        Brush.verticalGradient(
+            listOf(
+                JoystickColors.GlassTopFill,
+                JoystickColors.GlassBottomFill
+            )
+        )
+    }
+    val ringBrush = if (isPressed) {
+        Brush.verticalGradient(listOf(JoystickColors.OpticalCyan, JoystickColors.EmeraldGlow))
+    } else {
+        Brush.verticalGradient(listOf(JoystickColors.GlassSpecularTop, JoystickColors.GlassBorderSide))
+    }
+    val symbolColor = if (isPressed) JoystickColors.OpticalCyan else JoystickColors.PureWhite
+
+    Box(
+        modifier = modifier
+            .clip(CircleShape)
+            .background(fillBrush)
+            .border(1.4.dp, ringBrush, CircleShape),
         contentAlignment = Alignment.Center
     ) {
         Canvas(modifier = Modifier.fillMaxSize(0.46f)) {
@@ -362,7 +514,7 @@ private fun FaceActionButton(
                     drawRect(
                         color = symbolColor,
                         topLeft = Offset(pad, pad),
-                        size = androidx.compose.ui.geometry.Size(
+                        size = Size(
                             size.width - pad * 2f,
                             size.height - pad * 2f
                         ),
@@ -390,22 +542,42 @@ fun PlayStationDpad(
             .then(
                 if (!isEditMode) {
                     Modifier.pointerInput(Unit) {
-                        awaitEachGesture {
-                            val down = awaitFirstDown(requireUnconsumed = false)
-                            val pointerId = down.id
-                            currentOnDpadChanged(computeDpadMask(down.position, size.width.toFloat(), size.height.toFloat()))
+                        awaitPointerEventScope {
+                            val activePointers = mutableMapOf<PointerId, Offset>()
+                            var lastMask = 0
                             try {
                                 while (true) {
-                                    val event = awaitPointerEvent()
-                                    val active = event.changes.firstOrNull { it.id == pointerId }
-                                    if (active == null || !active.pressed) {
-                                        break
+                                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                                    val w = size.width.toFloat()
+                                    val h = size.height.toFloat()
+                                    for (change in event.changes) {
+                                        if (change.pressed) {
+                                            val inBounds = change.position.x in -14f..(w + 14f) &&
+                                                change.position.y in -14f..(h + 14f)
+                                            if (!change.previousPressed && inBounds) {
+                                                activePointers[change.id] = change.position
+                                                change.consume()
+                                            } else if (change.id in activePointers) {
+                                                activePointers[change.id] = change.position
+                                                change.consume()
+                                            }
+                                        } else {
+                                            activePointers.remove(change.id)
+                                        }
                                     }
-                                    active.consume()
-                                    currentOnDpadChanged(computeDpadMask(active.position, size.width.toFloat(), size.height.toFloat()))
+                                    var combinedMask = 0
+                                    for (pos in activePointers.values) {
+                                        combinedMask = combinedMask or computeDpadMask(pos, w, h)
+                                    }
+                                    if (combinedMask != lastMask) {
+                                        lastMask = combinedMask
+                                        currentOnDpadChanged(combinedMask)
+                                    }
                                 }
                             } finally {
-                                currentOnDpadChanged(0)
+                                if (lastMask != 0) {
+                                    currentOnDpadChanged(0)
+                                }
                             }
                         }
                     }
@@ -419,12 +591,12 @@ fun PlayStationDpad(
             val h = size.height
             val cx = w / 2f
             val cy = h / 2f
-            val armW = w * 0.32f
-            val armH = h * 0.32f
+            val armW = w * 0.34f
+            val armH = h * 0.34f
 
             drawCircle(
-                color = JoystickColors.StrokeMuted.copy(alpha = 0.25f),
-                radius = size.minDimension * 0.48f,
+                color = JoystickColors.GlassBorderSide,
+                radius = size.minDimension * 0.49f,
                 style = Stroke(width = 1.dp.toPx())
             )
 
@@ -454,7 +626,7 @@ fun PlayStationDpad(
             )
 
             drawCircle(
-                color = JoystickColors.StrokeMuted,
+                color = if (dpadMask != 0) JoystickColors.OpticalCyan else JoystickColors.GlassSpecularTop,
                 radius = size.minDimension * 0.05f,
                 center = Offset(cx, cy)
             )
@@ -462,27 +634,43 @@ fun PlayStationDpad(
     }
 }
 
-private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawDpadArm(
+private fun DrawScope.drawDpadArm(
     center: Offset,
     w: Float,
     h: Float,
     active: Boolean
 ) {
     val topLeft = Offset(center.x - w / 2f, center.y - h / 2f)
-    val corner = androidx.compose.ui.geometry.CornerRadius(10.dp.toPx(), 10.dp.toPx())
-    val rectSize = androidx.compose.ui.geometry.Size(w, h)
+    val corner = CornerRadius(11.dp.toPx(), 11.dp.toPx())
+    val rectSize = Size(w, h)
+    val fillBrush = if (active) {
+        Brush.verticalGradient(
+            colors = listOf(
+                JoystickColors.OpticalCyan.copy(alpha = 0.40f),
+                JoystickColors.EmeraldGlow.copy(alpha = 0.22f)
+            ),
+            startY = topLeft.y,
+            endY = topLeft.y + h
+        )
+    } else {
+        Brush.verticalGradient(
+            colors = listOf(JoystickColors.GlassTopFill, JoystickColors.GlassBottomFill),
+            startY = topLeft.y,
+            endY = topLeft.y + h
+        )
+    }
     drawRoundRect(
-        color = if (active) JoystickColors.OpticalCyanDim else JoystickColors.SurfaceDark.copy(alpha = 0.72f),
+        brush = fillBrush,
         topLeft = topLeft,
         size = rectSize,
         cornerRadius = corner
     )
     drawRoundRect(
-        color = if (active) JoystickColors.OpticalCyan else JoystickColors.StrokeMuted,
+        color = if (active) JoystickColors.OpticalCyan else JoystickColors.GlassSpecularTop,
         topLeft = topLeft,
         size = rectSize,
         cornerRadius = corner,
-        style = Stroke(width = 1.4.dp.toPx())
+        style = Stroke(width = 1.3.dp.toPx())
     )
 }
 
@@ -490,7 +678,7 @@ private fun computeDpadMask(pos: Offset, width: Float, height: Float): Int {
     val dx = pos.x - width / 2f
     val dy = pos.y - height / 2f
     val dist = hypot(dx, dy)
-    if (dist < width * 0.12f) return 0
+    if (dist < width * 0.06f) return 0
 
     var angle = Math.toDegrees(atan2(dy.toDouble(), dx.toDouble()))
     if (angle < 0) angle += 360.0
@@ -519,41 +707,56 @@ fun AnalogStickControl(
             .then(
                 if (!isEditMode) {
                     Modifier.pointerInput(label) {
-                        awaitEachGesture {
-                            val down = awaitFirstDown(requireUnconsumed = false)
-                            val pointerId = down.id
-                            isActive = true
-                            val center = Offset(size.width / 2f, size.height / 2f)
-                            val maxRadius = (size.width.coerceAtMost(size.height) * 0.34f).coerceAtLeast(1f)
-
-                            fun updateFrom(pos: Offset) {
-                                val delta = pos - center
-                                val dist = hypot(delta.x, delta.y)
-                                val clamped = if (dist > maxRadius) {
-                                    val angle = atan2(delta.y, delta.x)
-                                    Offset(cos(angle) * maxRadius, sin(angle) * maxRadius)
-                                } else {
-                                    delta
-                                }
-                                knobOffset = clamped
-                                val normX = (clamped.x / maxRadius).coerceIn(-1f, 1f)
-                                val normY = (clamped.y / maxRadius).coerceIn(-1f, 1f)
-                                val deadzone = 0.08f
-                                val xByte = if (kotlin.math.abs(normX) < deadzone) 0 else (normX * 127f).roundToInt().coerceIn(-127, 127)
-                                val yByte = if (kotlin.math.abs(normY) < deadzone) 0 else (normY * 127f).roundToInt().coerceIn(-127, 127)
-                                currentOnAxisChanged(xByte.toByte(), yByte.toByte())
-                            }
-
+                        awaitPointerEventScope {
+                            var activeId: PointerId? = null
                             try {
-                                updateFrom(down.position)
                                 while (true) {
-                                    val event = awaitPointerEvent()
-                                    val pointer = event.changes.firstOrNull { it.id == pointerId }
-                                    if (pointer == null || !pointer.pressed) {
-                                        break
+                                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                                    val center = Offset(size.width / 2f, size.height / 2f)
+                                    val maxRadius = (size.width.coerceAtMost(size.height) * 0.35f).coerceAtLeast(1f)
+
+                                    fun updateFrom(pos: Offset) {
+                                        val delta = pos - center
+                                        val dist = hypot(delta.x, delta.y)
+                                        val clamped = if (dist > maxRadius) {
+                                            val angle = atan2(delta.y, delta.x)
+                                            Offset(cos(angle) * maxRadius, sin(angle) * maxRadius)
+                                        } else {
+                                            delta
+                                        }
+                                        knobOffset = clamped
+                                        val normX = (clamped.x / maxRadius).coerceIn(-1f, 1f)
+                                        val normY = (clamped.y / maxRadius).coerceIn(-1f, 1f)
+                                        val deadzone = 0.06f
+                                        val xByte = if (abs(normX) < deadzone) 0 else (normX * 127f).roundToInt().coerceIn(-127, 127)
+                                        val yByte = if (abs(normY) < deadzone) 0 else (normY * 127f).roundToInt().coerceIn(-127, 127)
+                                        currentOnAxisChanged(xByte.toByte(), yByte.toByte())
                                     }
-                                    pointer.consume()
-                                    updateFrom(pointer.position)
+
+                                    if (activeId == null) {
+                                        val down = event.changes.firstOrNull { change ->
+                                            change.pressed && !change.previousPressed &&
+                                                change.position.x in -12f..(size.width + 12f) &&
+                                                change.position.y in -12f..(size.height + 12f)
+                                        }
+                                        if (down != null) {
+                                            activeId = down.id
+                                            isActive = true
+                                            down.consume()
+                                            updateFrom(down.position)
+                                        }
+                                    } else {
+                                        val pointer = event.changes.firstOrNull { it.id == activeId }
+                                        if (pointer == null || !pointer.pressed) {
+                                            activeId = null
+                                            isActive = false
+                                            knobOffset = Offset.Zero
+                                            currentOnAxisChanged(0, 0)
+                                        } else {
+                                            pointer.consume()
+                                            updateFrom(pointer.position)
+                                        }
+                                    }
                                 }
                             } finally {
                                 isActive = false
@@ -569,17 +772,24 @@ fun AnalogStickControl(
         contentAlignment = Alignment.Center
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
-            val baseRadius = size.minDimension * 0.46f
-            val knobRadius = size.minDimension * 0.24f
+            val baseRadius = size.minDimension * 0.47f
+            val knobRadius = size.minDimension * 0.25f
             val center = Offset(size.width / 2f, size.height / 2f)
 
             drawCircle(
-                color = JoystickColors.SurfaceDark.copy(alpha = 0.7f),
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        JoystickColors.GlassTopFill,
+                        JoystickColors.GlassBottomFill
+                    ),
+                    center = center,
+                    radius = baseRadius
+                ),
                 radius = baseRadius,
                 center = center
             )
             drawCircle(
-                color = if (isActive) JoystickColors.OpticalCyan else JoystickColors.StrokeMuted,
+                color = if (isActive) JoystickColors.OpticalCyan else JoystickColors.GlassSpecularTop,
                 radius = baseRadius,
                 center = center,
                 style = Stroke(width = 1.4.dp.toPx())
@@ -587,12 +797,26 @@ fun AnalogStickControl(
 
             val knobCenter = center + knobOffset
             drawCircle(
-                color = if (isActive) JoystickColors.OpticalCyanDim else JoystickColors.SurfaceElevated,
+                brush = Brush.radialGradient(
+                    colors = if (isActive) {
+                        listOf(
+                            JoystickColors.OpticalCyan.copy(alpha = 0.55f),
+                            JoystickColors.EmeraldGlow.copy(alpha = 0.25f)
+                        )
+                    } else {
+                        listOf(
+                            Color(0x2EFFFFFF),
+                            JoystickColors.SurfaceElevated
+                        )
+                    },
+                    center = Offset(knobCenter.x, knobCenter.y - knobRadius * 0.35f),
+                    radius = knobRadius * 1.25f
+                ),
                 radius = knobRadius,
                 center = knobCenter
             )
             drawCircle(
-                color = if (isActive) JoystickColors.OpticalCyan else JoystickColors.PureWhite.copy(alpha = 0.85f),
+                color = if (isActive) JoystickColors.OpticalCyan else JoystickColors.GlassSpecularTop,
                 radius = knobRadius,
                 center = knobCenter,
                 style = Stroke(width = 1.8.dp.toPx())
